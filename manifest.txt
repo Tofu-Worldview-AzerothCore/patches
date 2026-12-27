@@ -1,12 +1,12 @@
 # Tofu WoW manifest, written by publish.sh. Tab-separated. Lines: version, realmlist, keep, standard, retired, then script/data/addons: kind name sha1 size url [addon folders separated by |].
-version	2026.12.26.7
+version	2026.12.27.1
 realmlist	tofutemple.zapto.org
 keep	patch-h.mpq	patch-s.mpq
 standard	Patch-H.MPQ
 retired	AckisRecipeList	AtlasLootFu	CarboniteTransfer	ErrCap	GearScoreLite	YssBossLoot
-script	tofu-patcher.ps1	50e70fec457acab99ead1c385b17c3482d06de50	26743	https://github.com/cdenq/wow-tofuworld-patches/releases/download/v2026.12.26.6/tofu-patcher.ps1
-script	tofu-patcher.sh	c766ab9d4d06d58551cc25df28081a8832be92bc	18918	https://github.com/cdenq/wow-tofuworld-patches/releases/download/v2026.12.26.6/tofu-patcher.sh
-data	patch-p.mpq	3857565b92ce94655a434e44790971db5f45d7d7	25908765	https://github.com/cdenq/wow-tofuworld-patches/releases/download/v2026.11.18.4/patch-p.mpq
-data	patch-z.mpq	bb2c2358fe4086ab69f4b97d09101329ea4e7488	118097196	https://github.com/cdenq/wow-tofuworld-patches/releases/download/v2026.12.26.7/patch-z.mpq
+script	tofu-patcher.ps1	876fa71a7ad66311fe3cd24085725d7671df898a	24103	https://github.com/Tofu-Worldview-AzerothCore/patches/releases/download/v2026.12.27.1/tofu-patcher.ps1
+script	tofu-patcher.sh	e7ad6ee2add1bf5ffcc813a5498c36160fdfec5a	16201	https://github.com/Tofu-Worldview-AzerothCore/patches/releases/download/v2026.12.27.1/tofu-patcher.sh
+data	patch-p.mpq	3857565b92ce94655a434e44790971db5f45d7d7	25908765	https://github.com/Tofu-Worldview-AzerothCore/patches/releases/download/v2026.11.18.4/patch-p.mpq
+data	patch-z.mpq	bb2c2358fe4086ab69f4b97d09101329ea4e7488	118097196	https://github.com/Tofu-Worldview-AzerothCore/patches/releases/download/v2026.12.26.7/patch-z.mpq
 data	patch-m.mpq	c27241b4deede20bc9ae5b063bf4b7598a0db635	2816745080	bundled
-addons	TofuWorldview-AddOns.zip	9a569f8f3553d6b68ce0a30651c97492c90d54a6	2884024	https://github.com/cdenq/wow-tofuworld-patches/releases/download/v2026.12.26.7/TofuWorldview-AddOns.zip	Journal|TofuBot|TofuMail|TofuOrigins|TofuQuestShelf|TofuRaidFix|TofuSetup|TofuSort|TofuWealth
+addons	TofuWorldview-AddOns.zip	127241f6a803e3dcb014b60a24163272b3ef823f	2883999	https://github.com/Tofu-Worldview-AzerothCore/patches/releases/download/v2026.12.27.1/TofuWorldview-AddOns.zip	Journal|TofuBot|TofuMail|TofuOrigins|TofuQuestShelf|TofuRaidFix|TofuSetup|TofuSort|TofuWealth
