@@ -180,8 +180,10 @@ while IFS="$TAB" read -r kind name sha size url rest <&3; do
   [ "$have" = "$sha" ] && continue
   if [ "$url" = bundled ]; then warn "$name is missing or out of date, and it is too large to download here. Ask Chris for the current client."; continue; fi
   say "  downloading $name ($((size / 1048576)) MB)"
-  rm -f "$dest"
+  # The old copy stays until the new one is checked and in place, so a failed download never leaves the client without it.
   install_file "$name" "$sha" "$url" "$DATA/$name" || stop_with "Update failed while downloading $name. Check that you are online, then try again."
+  # A copy whose name differs only in letter case is another file on a case-sensitive disk.
+  if [ "$dest" != "$DATA/$name" ] && [ -f "$dest" ] && ! [ "$dest" -ef "$DATA/$name" ]; then rm -f "$dest"; fi
   CHANGED=1
 done 3< "$MF.clean"
 
