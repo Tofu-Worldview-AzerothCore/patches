@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$ManifestUrl = 'https://github.com/cdenq/wow-tofuworld-patches/releases/latest/download/manifest.txt'
+$ManifestUrl = 'https://github.com/Tofu-Worldview-AzerothCore/patches/releases/latest/download/manifest.txt'
 $Me = 'tofu-patcher.ps1'
 $Blizzard = @('patch.mpq', 'patch-2.mpq', 'patch-3.mpq')
 

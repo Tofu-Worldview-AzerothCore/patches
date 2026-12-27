@@ -4,7 +4,7 @@
 # Written for the bash 3.2 that ships with macOS: no associative arrays, no ${x,,}.
 
 set -u
-MANIFEST_URL="${TOFU_MANIFEST_URL:-https://github.com/cdenq/wow-tofuworld-patches/releases/latest/download/manifest.txt}"
+MANIFEST_URL="${TOFU_MANIFEST_URL:-https://github.com/Tofu-Worldview-AzerothCore/patches/releases/latest/download/manifest.txt}"
 ME='tofu-patcher.sh'
 BLIZZARD='patch.mpq patch-2.mpq patch-3.mpq'
 TAB=$(printf '\t')
