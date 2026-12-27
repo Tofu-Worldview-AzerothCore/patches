@@ -437,6 +437,27 @@ case "$(inspect_bytes)" in
   *) say '  note: this Wow.exe is not the standard 3.3.5a build, so its inspect check was left alone (enemy players cannot be inspected).' ;;
 esac
 
+# ---- Wow.exe tilting models ----
+# A model frame only turns its model about the vertical axis. The end of the function that places it (0x95FC1C) now runs 76 bytes put in the zeros after the program code (0x9DE3B3): every whole turn in the frame's facing tilts the model by 0.01 radian towards the viewer. An ordinary facing holds no whole turn and shows as before. Used by the Journal's model viewer (ModelView.lua).
+TILT_CODE=6150067
+TILT_JUMP=5632028
+TILT_ZERO="$(printf '%0152d' 0)"
+TILT_NEW='8b8ea0020000d98628030000d9ebd8c0def9d9fcd80da8b29e00d9fb81c1b40000006a035ad901d94108d9c1d8cbd9c1d8cddec1d919d8cad9c9d8cbdee9d9590883c1104a75de0f775ec9c3'
+tilt_bytes() { od -An -v -tx1 -j "$TILT_CODE" -N 76 "$EXE" 2>/dev/null | tr -d ' \n'; printf ' '; od -An -v -tx1 -j "$TILT_JUMP" -N 5 "$EXE" 2>/dev/null | tr -d ' \n'; }
+case "$(tilt_bytes)" in
+  "$TILT_NEW e992e70700") ;;
+  "$TILT_ZERO 5e8be55dc3"|"$TILT_NEW 5e8be55dc3")
+    # The new code first, then the jump to it.
+    if { [ -f "$TOFU/Wow.exe.original" ] || cp -p "$EXE" "$TOFU/Wow.exe.original"; } && printf '\213\216\240\002\000\000\331\206\050\003\000\000\331\353\330\300\336\371\331\374\330\015\250\262\236\000\331\373\201\301\264\000\000\000\152\003\132\331\001\331\101\010\331\301\330\313\331\301\330\315\336\301\331\031\330\312\331\311\330\313\336\351\331\131\010\203\301\020\112\165\336\017\167\136\311\303' | dd of="$EXE" bs=1 seek="$TILT_CODE" conv=notrunc 2>/dev/null && printf '\351\222\347\007\000' | dd of="$EXE" bs=1 seek="$TILT_JUMP" conv=notrunc 2>/dev/null && [ "$(tilt_bytes)" = "$TILT_NEW e992e70700" ]; then
+      say '  let models in the Journal tilt up and down (Wow.exe updated; the original is in Tofu/Wow.exe.original)'
+      CHANGED=1
+    else
+      warn 'Could not update Wow.exe to tilt models. Everything else works.'
+    fi
+    ;;
+  *) say '  note: this Wow.exe is not the standard 3.3.5a build, so models in the Journal turn but do not tilt.' ;;
+esac
+
 # ---- the login screen ----
 # The stock client closes with "Your login interface files are corrupt" when a login screen file is changed. The first part takes the "signature is valid" branch for those files only; the checks of the in-game interface and of addons stay on.
 # Data/patch-login.mpq (which WoW does not read under that name) goes to Data/enUS as patch-enUS-T.MPQ only when Wow.exe is patched, and the copy is taken away when it is not. patch-enUS-U.MPQ is the private file with the signup link from the client zip; it is never touched here.

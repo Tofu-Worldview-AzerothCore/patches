@@ -566,6 +566,41 @@ try {
     Warn "Could not update Wow.exe to inspect enemy players ($($_.Exception.Message)). Everything else works."
   }
 
+  # ---- Wow.exe tilting models ----
+  # A model frame only turns its model about the vertical axis. The end of the function that places it (0x95FC1C) now runs 76 bytes put in the zeros after the program code (0x9DE3B3): every whole turn in the frame's facing tilts the model by 0.01 radian towards the viewer. An ordinary facing holds no whole turn and shows as before. Used by the Journal's model viewer (ModelView.lua).
+  $tiltAt = @(0x5DD7B3, 0x55F01C)
+  $tiltStock = @(('00' * 76), '5E8BE55DC3')
+  $tiltPatched = @('8B8EA0020000D98628030000D9EBD8C0DEF9D9FCD80DA8B29E00D9FB81C1B40000006A035AD901D94108D9C1D8CBD9C1D8CDDEC1D919D8CAD9C9D8CBDEE9D9590883C1104A75DE0F775EC9C3', 'E992E70700')
+  try {
+    $bytes = [IO.File]::ReadAllBytes($exe)
+    $now = @('', '')
+    foreach ($i in 0, 1) { $n = $tiltStock[$i].Length / 2; if ($bytes.Length -ge $tiltAt[$i] + $n) { $now[$i] = [BitConverter]::ToString($bytes, $tiltAt[$i], $n).Replace('-', '') } }
+    $known = ($now[0] -eq $tiltStock[0] -or $now[0] -eq $tiltPatched[0]) -and $now[1] -eq $tiltStock[1]
+    $ver = (Get-Item -LiteralPath $exe).VersionInfo
+    if ($now[0] -eq $tiltPatched[0] -and $now[1] -eq $tiltPatched[1]) {
+      # already patched
+    } elseif (-not $known -or ($ver.FileMajorPart -eq 3 -and $ver.FilePrivatePart -ne 12340)) {
+      Say '  note: this Wow.exe is not the standard 3.3.5a build, so models in the Journal turn but do not tilt.'
+    } else {
+      $orig = Join-Path $Tofu 'Wow.exe.original'
+      if (-not (Test-Path -LiteralPath $orig)) { Copy-Item -LiteralPath $exe -Destination $orig }
+      $fs = [IO.File]::Open($exe, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::None)
+      try {
+        # The new code first, then the jump to it.
+        foreach ($i in 0, 1) {
+          $new = [byte[]]@(for ($k = 0; $k -lt $tiltPatched[$i].Length; $k += 2) { [Convert]::ToByte($tiltPatched[$i].Substring($k, 2), 16) })
+          $fs.Position = $tiltAt[$i]; $fs.Write($new, 0, $new.Length)
+        }
+      } finally { $fs.Close() }
+      $check = [IO.File]::ReadAllBytes($exe)
+      foreach ($i in 0, 1) { if ([BitConverter]::ToString($check, $tiltAt[$i], $tiltPatched[$i].Length / 2).Replace('-', '') -ne $tiltPatched[$i]) { throw 'the new bytes did not stick' } }
+      Say '  let models in the Journal tilt up and down (Wow.exe updated; the original is in Tofu\Wow.exe.original)'
+      $script:Changed = $true
+    }
+  } catch {
+    Warn "Could not update Wow.exe to tilt models ($($_.Exception.Message)). Everything else works."
+  }
+
   # ---- the login screen ----
   # The stock client closes with "Your login interface files are corrupt" when a login screen file is changed. The first part takes the "signature is valid" branch for those files only; the checks of the in-game interface and of addons stay on.
   # Data\patch-login.mpq (which WoW does not read under that name) goes to Data\enUS as patch-enUS-T.MPQ only when Wow.exe is patched, and the copy is taken away when it is not. patch-enUS-U.MPQ is the private file with the signup link from the client zip; it is never touched here.

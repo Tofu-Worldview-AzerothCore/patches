@@ -8,7 +8,7 @@ Keeps each friend's World of Warcraft 3.3.5a client current without manual patch
 - Downloads only changed files and checks each checksum before replacing anything.
 - Replaces only the add-on folders it manages.
 - Shows server status, patch notes, and progress: a window on Windows, text on macOS.
-- Patches `Wow.exe` to allow digits in character names, low-level raids, 4 GB of memory, and inspecting enemies, keeping the original.
+- Patches `Wow.exe` to allow digits in character names, low-level raids, 4 GB of memory, inspecting enemies, and tilting models in the Journal, keeping the original.
 
 ## Use
 
