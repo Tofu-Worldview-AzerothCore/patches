@@ -13,6 +13,8 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $ManifestUrl = 'https://github.com/Tofu-Worldview-AzerothCore/patches/releases/latest/download/manifest.txt'
+# The public half of the key that signs manifest.txt (RSA modulus, base64). tofu-patcher.sh carries the same key as PEM.
+$SigningKey = 'uLqabQjBmVMh7Q7Nsv0AwPXiXjDVT1l+vwkZeH09zHgN5JOB0sBzm/f7opo8h1qmGNtZpF1c4fwRybN7rhTTrT0heDhf+T21mb+MKNPLkKGGe2fssKJ2wwTo31wlTZntWFeI/JwQ/CInZJSZ46DUX8VDIJ9434kw237NkyFQG4ZqbCiU3hR9jflK/HvW3ve4OkDbkOpPNXAEmBiscWOx4LY1HIn4/8250DDf/QE7ROqH91qrs2vLP3t3CoP0JiugGXNMSU8ehXUydkyX3eWZX2d7iFvEUIdSa++V6H2gn+bmxoGi5LVX1/NW7tHkn5LNdhaBqmdQHzPZkOTSVvOdC+bXVdxfe9d3NSgNNqBvpL8nrZUh4BiwRy59tuXrx6YCGYxcGiXIQJ9dgEsBnvXnDIhRKVV3OMu6AiwU7cc0LG7iz5pCFsmNlHyZJpGnF4NmKR41DurJJm7Gmbg0D6LFTqEYcDPoXzaUDhAMOhTPARplwopky2LZzWi+pHCRldcz'
 $Me = 'tofu-patcher.ps1'
 $Blizzard = @('patch.mpq', 'patch-2.mpq', 'patch-3.mpq')
 
@@ -127,6 +129,26 @@ function Read-Manifest([string]$path) {
   return $m
 }
 
+# True when $sigPath is a valid signature of the exact bytes of $path by the release key.
+function Test-Signature([string]$path, [string]$sigPath) {
+  $rsa = New-Object Security.Cryptography.RSACryptoServiceProvider
+  try {
+    $key = New-Object Security.Cryptography.RSAParameters
+    $key.Modulus = [Convert]::FromBase64String($SigningKey)
+    $key.Exponent = [byte[]](1, 0, 1)
+    $rsa.ImportParameters($key)
+    return $rsa.VerifyData([IO.File]::ReadAllBytes($path), 'SHA256', [IO.File]::ReadAllBytes($sigPath))
+  } catch { return $false } finally { $rsa.Dispose() }
+}
+
+# Leaves every file as it is and starts the installed version.
+function Skip-Update([string]$why) {
+  Warn "$why Nothing was changed. If you see this again tomorrow, send Chris a screenshot of this window."
+  if (-not $Launch) { exit 1 }
+  Start-Wow
+  exit 0
+}
+
 # ---- checks ----
 if (-not (Test-Path -LiteralPath (Join-Path $WowDir 'Wow.exe'))) {
   Stop-With "Could not find Wow.exe in $WowDir. Keep the Tofu folder and the Tofu WoW launchers in your WoW folder, next to Wow.exe."
@@ -145,12 +167,30 @@ Say 'Tofu WoW: checking for updates...'
 $manifestPath = Join-Path $Temp 'manifest.txt'
 try {
   Get-TofuFile 'manifest.txt' $ManifestUrl $manifestPath
-  $M = Read-Manifest $manifestPath
 } catch {
   Write-Host "  Could not reach the update server ($($_.Exception.Message))." -ForegroundColor Yellow
   if ($Launch) { $cache = Join-Path $WowDir 'Cache'; if (Test-Path -LiteralPath $cache) { Remove-Item -LiteralPath $cache -Recurse -Force -ErrorAction SilentlyContinue }; Say '  Starting WoW without updating.'; $script:Warnings = 0; Start-Wow; exit 0 }
   exit 1
 }
+
+# ---- signature: nothing in the manifest is used before it is verified ----
+$sigPath = Join-Path $Temp 'manifest.sig'
+$signed = $false
+foreach ($try in 1, 2) {
+  try {
+    # A release published between the two downloads gives a mismatched pair, so the second try gets both again.
+    if ($try -eq 2) { Start-Sleep -Seconds 3; Get-TofuFile 'manifest.txt' $ManifestUrl $manifestPath }
+    Get-TofuFile 'manifest.sig' ($ManifestUrl -replace 'manifest\.txt$', 'manifest.sig') $sigPath
+    $signed = Test-Signature $manifestPath $sigPath
+  } catch { $signed = $false }
+  if ($signed) { break }
+}
+if (-not $signed) { Skip-Update 'The update could not be verified as coming from Tofu Worldview.' }
+try { $M = Read-Manifest $manifestPath } catch { Skip-Update "The update list could not be read ($($_.Exception.Message))." }
+$installed = ''
+$installedFile = Join-Path $Tofu 'version.txt'
+if (Test-Path -LiteralPath $installedFile) { $installed = ([string](Get-Content -LiteralPath $installedFile -TotalCount 1)).Trim() }
+if (($installed -as [version]) -and ($M.Version -as [version]) -and ([version]$M.Version -lt [version]$installed)) { Skip-Update "The update server offered an older version ($($M.Version)) than the one installed ($installed)." }
 
 try {
   # ---- the patcher scripts (this one restarts itself when it changes) ----

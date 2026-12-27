@@ -6,6 +6,18 @@
 set -u
 MANIFEST_URL="${TOFU_MANIFEST_URL:-https://github.com/Tofu-Worldview-AzerothCore/patches/releases/latest/download/manifest.txt}"
 ME='tofu-patcher.sh'
+# The public half of the key that signs manifest.txt. tofu-patcher.ps1 carries the same key as its RSA modulus.
+SIGNING_KEY='-----BEGIN PUBLIC KEY-----
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAuLqabQjBmVMh7Q7Nsv0A
+wPXiXjDVT1l+vwkZeH09zHgN5JOB0sBzm/f7opo8h1qmGNtZpF1c4fwRybN7rhTT
+rT0heDhf+T21mb+MKNPLkKGGe2fssKJ2wwTo31wlTZntWFeI/JwQ/CInZJSZ46DU
+X8VDIJ9434kw237NkyFQG4ZqbCiU3hR9jflK/HvW3ve4OkDbkOpPNXAEmBiscWOx
+4LY1HIn4/8250DDf/QE7ROqH91qrs2vLP3t3CoP0JiugGXNMSU8ehXUydkyX3eWZ
+X2d7iFvEUIdSa++V6H2gn+bmxoGi5LVX1/NW7tHkn5LNdhaBqmdQHzPZkOTSVvOd
+C+bXVdxfe9d3NSgNNqBvpL8nrZUh4BiwRy59tuXrx6YCGYxcGiXIQJ9dgEsBnvXn
+DIhRKVV3OMu6AiwU7cc0LG7iz5pCFsmNlHyZJpGnF4NmKR41DurJJm7Gmbg0D6LF
+TqEYcDPoXzaUDhAMOhTPARplwopky2LZzWi+pHCRldczAgMBAAE=
+-----END PUBLIC KEY-----'
 BLIZZARD='patch.mpq patch-2.mpq patch-3.mpq'
 TAB=$(printf '\t')
 
@@ -66,6 +78,21 @@ install_file() { # name sha256 url dest
   mv "$part" "$4"
 }
 
+# True when manifest.sig is a valid signature of the exact bytes of manifest.txt by the release key.
+manifest_signed() {
+  curl -L --fail --silent --retry 3 -o "$MF.sig" "${MANIFEST_URL%manifest.txt}manifest.sig" || return 1
+  printf '%s\n' "$SIGNING_KEY" > "$TMP/signing-key.pem"
+  openssl dgst -sha256 -verify "$TMP/signing-key.pem" -signature "$MF.sig" "$MF" >/dev/null 2>&1
+}
+# Leaves every file as it is and starts the installed version.
+skip_update() {
+  warn "$1 Nothing was changed. If you see this again tomorrow, send Chris a screenshot of this window."
+  [ "$LAUNCH" = 1 ] || exit 1
+  start_wow
+  exit 0
+}
+older() { awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, "."); split(b, y, "."); for (i = 1; i <= 4; i++) { if (x[i] + 0 < y[i] + 0) exit 0; if (x[i] + 0 > y[i] + 0) exit 1 } exit 1 }'; }
+
 # ---- checks ----
 [ -f "$WOW/Wow.exe" ] || stop_with "Could not find Wow.exe in $WOW. Keep the Tofu folder and the Tofu WoW launchers in your WoW folder, next to Wow.exe."
 if pgrep -if '(^|[\\/ ])wow\.exe( |$)' >/dev/null 2>&1; then stop_with 'WoW is already running. Close the game, then run Tofu WoW again.'; fi
@@ -84,6 +111,9 @@ if ! curl -L --fail --silent --show-error --retry 3 -o "$MF" "$MANIFEST_URL" || 
   if [ "$LAUNCH" = 1 ]; then rm -rf "$WOW/Cache"; say '  Starting without updating.'; WARNINGS=0; start_wow; exit 0; fi
   exit 1
 fi
+# ---- signature: nothing in the manifest is used before it is verified ----
+# A release published between the two downloads gives a mismatched pair, so the second try gets both again.
+manifest_signed || { sleep 3; curl -L --fail --silent --retry 3 -o "$MF" "$MANIFEST_URL" && manifest_signed; } || skip_update 'The update could not be verified as coming from Tofu Worldview.'
 tr -d '\r' < "$MF" | grep -v '^#' > "$MF.clean"
 
 field() { grep "^$1$TAB" "$MF.clean" | head -n 1 | cut -f "$2"; }
@@ -92,6 +122,9 @@ REALMLIST=$(field realmlist 2)
 KEEP=$(lower "$(grep "^keep$TAB" "$MF.clean" | cut -f 2- | tr '\t' ' ')")
 RETIRED=$(grep "^retired$TAB" "$MF.clean" | cut -f 2-)
 STANDARD=$(grep "^standard$TAB" "$MF.clean" | cut -f 2- | tr '\t' ' ')
+
+INSTALLED=$(head -n 1 "$TOFU/version.txt" 2>/dev/null | tr -d '\r ')
+if [ -n "$INSTALLED" ] && older "$VERSION" "$INSTALLED"; then skip_update "The update server offered an older version ($VERSION) than the one installed ($INSTALLED)."; fi
 
 # ---- the patcher scripts (this one restarts itself when it changes) ----
 RESTART=0

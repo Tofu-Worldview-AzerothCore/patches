@@ -4,7 +4,7 @@ Keeps each friend's World of Warcraft 3.3.5a client current without manual patch
 
 <!-- screenshot: The Windows launcher updating a client before starting the game (docs/patches.png) -->
 
-- Each launch reads `manifest.txt` from the latest GitHub Release, which lists every file with its SHA-256 and URL.
+- Each launch reads `manifest.txt` from the latest GitHub Release, which lists every file with its SHA-256 and URL, and stops unless the release key signed it.
 - Downloads only changed files and checks each checksum before replacing anything.
 - Replaces only the add-on folders it manages.
 - Patches `Wow.exe` to allow digits in character names, low-level raids, 4 GB of memory, and inspecting enemies, keeping the original.
