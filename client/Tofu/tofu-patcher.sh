@@ -310,22 +310,38 @@ if [ -n "$ADDONS" ]; then
 fi
 
 # ---- retired addons ----
-# Addons from the client zip that the manifest's retired line lists are moved into Interface/Removed AddOns, which WoW does not read; their settings stay.
+# Addons on the manifest's retired line leave this client for good: their folder (also one an older launcher moved to Interface/Removed AddOns) and their settings files are deleted.
+# Tofu UI takes over Jamba's guild bank gold amounts: Jamba-Trade's settings are added to Tofu UI's file, which reads them at the next login and does not save them again.
+if [ -d "$WOW/WTF/Account" ] && [ -n "$ADDONS" ]; then
+  case "$TAB$RETIRED$TAB" in *"${TAB}Jamba-Trade$TAB"*)
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      { printf '\n'; cat "$f"; } >> "${f%/*}/TofuUI.lua" && rm -f "$f" || warn 'could not take over the guild bank gold amounts from Jamba'
+    done <<EOF
+$(find "$WOW/WTF/Account" -type f -path "*/SavedVariables/Jamba-Trade.lua")
+EOF
+  ;; esac
+fi
+REMOVED="$WOW/Interface/Removed AddOns"
 while IFS= read -r d; do
-  case "$d" in ''|Blizzard_*|*/*|*..*) continue ;; esac
+  case "$d" in ''|Blizzard_*|*/*|*\\*|*:*|*..*|*[*?[]*) continue ;; esac
   case "|${folders:-}|" in *"|$d|"*) continue ;; esac
-  [ -d "$WOW/Interface/AddOns/$d" ] || continue
-  target="$WOW/Interface/Removed AddOns/$d"
-  [ -e "$target" ] && target="$target.$(date +%Y%m%d%H%M%S)"
-  if mkdir -p "$WOW/Interface/Removed AddOns" && mv "$WOW/Interface/AddOns/$d" "$target"; then
-    say "  moved the addon $d to Interface/Removed AddOns"
+  gone=0
+  for t in "$WOW/Interface/AddOns/$d" "$REMOVED/$d" "$REMOVED/$d".[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]; do
+    [ -d "$t" ] || continue
+    if rm -rf "$t"; then gone=1; else warn "could not delete the retired addon $d"; fi
+  done
+  if [ -d "$WOW/WTF/Account" ]; then
+    find "$WOW/WTF/Account" -type f \( -path "*/SavedVariables/$d.lua" -o -path "*/SavedVariables/$d.lua.bak" \) -exec rm -f {} + || warn "could not delete the settings of the retired addon $d"
+  fi
+  if [ "$gone" = 1 ]; then
+    say "  deleted the retired addon $d"
     CHANGED=1
-  else
-    warn "could not move the retired addon $d"
   fi
 done <<EOF
 $(printf '%s' "$RETIRED" | tr '\t' '\n')
 EOF
+rmdir "$REMOVED" 2>/dev/null
 
 # ---- client ID ----
 # Writes a small addon holding a hash of the machine ID and this folder, so patch notes show once per client rather than once per account.

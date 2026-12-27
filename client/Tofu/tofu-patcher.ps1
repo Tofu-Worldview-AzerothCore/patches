@@ -388,22 +388,44 @@ try {
   }
 
   # ---- retired addons ----
-  # Addons from the client zip that the manifest's retired line lists are moved into Interface\Removed AddOns, which WoW does not read; their settings stay.
-  foreach ($name in $M.Retired) {
-    if ($name -like 'Blizzard_*' -or $name -match '[\\/:]' -or $name -match '\.\.') { continue }
-    if ($M.Addons -and $M.Addons.Folders -contains $name) { continue }
-    $path = Join-Path $WowDir ('Interface\AddOns\' + $name)
-    if (-not (Test-Path -LiteralPath $path)) { continue }
-    try {
-      $removed = Join-Path $WowDir 'Interface\Removed AddOns'
-      New-Item -ItemType Directory -Force -Path $removed | Out-Null
-      $target = Join-Path $removed $name
-      if (Test-Path -LiteralPath $target) { $target = "$target.$(Get-Date -Format yyyyMMddHHmmss)" }
-      Move-Item -LiteralPath $path -Destination $target
-      Say "  moved the addon $name to Interface\Removed AddOns"
-      $script:Changed = $true
-    } catch { Warn "could not move the retired addon ${name}: $($_.Exception.Message)" }
+  # Addons on the manifest's retired line leave this client for good: their folder (also one an older launcher moved to Interface\Removed AddOns) and their settings files are deleted.
+  $accounts = Join-Path $WowDir 'WTF\Account'
+  $settings = @()
+  if ($M.Retired.Count -gt 0 -and (Test-Path -LiteralPath $accounts)) { $settings = @(Get-ChildItem -LiteralPath $accounts -Recurse -File | Where-Object { $_.Directory.Name -eq 'SavedVariables' }) }
+  # Tofu UI takes over Jamba's guild bank gold amounts: Jamba-Trade's settings are added to Tofu UI's file, which reads them at the next login and does not save them again.
+  $keep = @()
+  if ($M.Addons -and $M.Retired -contains 'Jamba-Trade') {
+    foreach ($f in @($settings | Where-Object { $_.Name -eq 'Jamba-Trade.lua' })) {
+      try {
+        $utf8 = New-Object System.Text.UTF8Encoding($false)
+        [IO.File]::AppendAllText((Join-Path $f.DirectoryName 'TofuUI.lua'), "`r`n" + [IO.File]::ReadAllText($f.FullName, $utf8), $utf8)
+      } catch {
+        $keep += $f.FullName
+        Warn "could not take over the guild bank gold amounts from Jamba: $($_.Exception.Message)"
+      }
+    }
   }
+  $removed = Join-Path $WowDir 'Interface\Removed AddOns'
+  foreach ($name in $M.Retired) {
+    if ($name -like 'Blizzard_*' -or $name -match '[\\/:*?\[\]]' -or $name -match '\.\.') { continue }
+    if ($M.Addons -and $M.Addons.Folders -contains $name) { continue }
+    try {
+      $paths = @((Join-Path $WowDir ('Interface\AddOns\' + $name)))
+      if (Test-Path -LiteralPath $removed) { $paths += @(Get-ChildItem -LiteralPath $removed -Directory | Where-Object { $_.Name -eq $name -or $_.Name -match ('^' + [regex]::Escape($name) + '\.\d{14}$') } | ForEach-Object { $_.FullName }) }
+      $gone = $false
+      foreach ($path in $paths) {
+        if (-not (Test-Path -LiteralPath $path)) { continue }
+        Remove-Item -LiteralPath $path -Recurse -Force
+        $gone = $true
+      }
+      foreach ($f in @($settings | Where-Object { ($_.Name -eq "$name.lua" -or $_.Name -eq "$name.lua.bak") -and $keep -notcontains $_.FullName })) { Remove-Item -LiteralPath $f.FullName -Force }
+      if ($gone) {
+        Say "  deleted the retired addon $name"
+        $script:Changed = $true
+      }
+    } catch { Warn "could not delete the retired addon ${name}: $($_.Exception.Message)" }
+  }
+  if ((Test-Path -LiteralPath $removed) -and @(Get-ChildItem -LiteralPath $removed -Force).Count -eq 0) { Remove-Item -LiteralPath $removed -Force }
 
   # ---- client ID ----
   # Writes a small addon holding a hash of the machine ID and this folder, so patch notes show once per client rather than once per account.
