@@ -96,7 +96,7 @@ function Install-TofuFile($entry, [string]$dest) {
 }
 
 function Read-Manifest([string]$path) {
-  $m = @{ Version = ''; Realmlist = ''; Keep = @(); Standard = @(); Scripts = @(); Data = @(); Addons = $null }
+  $m = @{ Version = ''; Realmlist = ''; Keep = @(); Standard = @(); Retired = @(); Scripts = @(); Data = @(); Addons = $null }
   foreach ($raw in Get-Content -LiteralPath $path) {
     $l = $raw.TrimEnd("`r")
     if (-not $l -or $l.StartsWith('#')) { continue }
@@ -108,6 +108,7 @@ function Read-Manifest([string]$path) {
       'realmlist' { $m.Realmlist = $p[1] }
       'keep' { $m.Keep = @($rest | ForEach-Object { $_.ToLower() }) }
       'standard' { $m.Standard = $rest }
+      'retired' { $m.Retired = @($rest | Where-Object { $_ }) }
       default {
         if ($p[0] -in @('script', 'data', 'addons')) {
           $e = [pscustomobject]@{ Name = $p[1]; Sha1 = $p[2].ToLower(); Size = [int64]$p[3]; Url = $p[4]; Folders = @() }
@@ -263,6 +264,24 @@ try {
         }
       } catch { Warn "could not move the $($r[0]) settings to $($r[1]): $($_.Exception.Message)" }
     }
+  }
+
+  # ---- 5a2. retired addons ----
+  # Addons Tofu has replaced or no longer needs (the manifest's retired line, set in publish.sh). They came with the client zip, so the addon pack step above does not manage them. They are moved, never deleted, into Interface\Removed AddOns, which WoW does not read; their settings in WTF stay.
+  foreach ($name in $M.Retired) {
+    if ($name -like 'Blizzard_*' -or $name -match '[\\/:]' -or $name -match '\.\.') { continue }
+    if ($M.Addons -and $M.Addons.Folders -contains $name) { continue }
+    $path = Join-Path $WowDir ('Interface\AddOns\' + $name)
+    if (-not (Test-Path -LiteralPath $path)) { continue }
+    try {
+      $removed = Join-Path $WowDir 'Interface\Removed AddOns'
+      New-Item -ItemType Directory -Force -Path $removed | Out-Null
+      $target = Join-Path $removed $name
+      if (Test-Path -LiteralPath $target) { $target = "$target.$(Get-Date -Format yyyyMMddHHmmss)" }
+      Move-Item -LiteralPath $path -Destination $target
+      Say "  moved the addon $name to Interface\Removed AddOns"
+      $script:Changed = $true
+    } catch { Warn "could not move the retired addon ${name}: $($_.Exception.Message)" }
   }
 
   # ---- 5b. client ID ----

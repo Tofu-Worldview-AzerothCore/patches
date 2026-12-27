@@ -90,6 +90,7 @@ field() { grep "^$1$TAB" "$MF.clean" | head -n 1 | cut -f "$2"; }
 VERSION=$(field version 2)
 REALMLIST=$(field realmlist 2)
 KEEP=$(lower "$(grep "^keep$TAB" "$MF.clean" | cut -f 2- | tr '\t' ' ')")
+RETIRED=$(grep "^retired$TAB" "$MF.clean" | cut -f 2-)
 STANDARD=$(grep "^standard$TAB" "$MF.clean" | cut -f 2- | tr '\t' ' ')
 
 # ---- 1. the patcher scripts (this one restarts itself when it changes) ----
@@ -199,6 +200,24 @@ if [ -n "$ADDONS" ]; then
   rename_addon Postal TofuMail Postal3DB TofuMailDB
   rename_addon SushiSort TofuSort SOCD TofuSortDB
 fi
+
+# ---- 5a2. retired addons ----
+# Addons Tofu has replaced or no longer needs (the manifest's retired line, set in publish.sh). They came with the client zip, so the addon pack step above does not manage them. They are moved, never deleted, into Interface/Removed AddOns, which WoW does not read; their settings in WTF stay.
+while IFS= read -r d; do
+  case "$d" in ''|Blizzard_*|*/*|*..*) continue ;; esac
+  case "|${folders:-}|" in *"|$d|"*) continue ;; esac
+  [ -d "$WOW/Interface/AddOns/$d" ] || continue
+  target="$WOW/Interface/Removed AddOns/$d"
+  [ -e "$target" ] && target="$target.$(date +%Y%m%d%H%M%S)"
+  if mkdir -p "$WOW/Interface/Removed AddOns" && mv "$WOW/Interface/AddOns/$d" "$target"; then
+    say "  moved the addon $d to Interface/Removed AddOns"
+    CHANGED=1
+  else
+    warn "could not move the retired addon $d"
+  fi
+done <<EOF
+$(printf '%s' "$RETIRED" | tr '\t' '\n')
+EOF
 
 # ---- 5b. client ID ----
 # A small addon that tells the server which WoW install this is, so the patch notes pop up once per client and not once per account (addons can only save settings per account). The ID is a hash of the computer's own machine ID and this folder, worked out again at every launch, so a copied client never shares one. Without it the game counts by account, so a failure here only prints a note.
