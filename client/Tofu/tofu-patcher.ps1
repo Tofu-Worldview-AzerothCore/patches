@@ -21,6 +21,7 @@ $ProgressPreference = 'SilentlyContinue'
 $ManifestUrl = 'https://github.com/Tofu-Worldview-AzerothCore/patches/releases/latest/download/manifest.txt'
 # The public half of the key that signs manifest.txt (RSA modulus, base64). tofu-patcher.sh carries the same key as PEM.
 $SigningKey = 'uLqabQjBmVMh7Q7Nsv0AwPXiXjDVT1l+vwkZeH09zHgN5JOB0sBzm/f7opo8h1qmGNtZpF1c4fwRybN7rhTTrT0heDhf+T21mb+MKNPLkKGGe2fssKJ2wwTo31wlTZntWFeI/JwQ/CInZJSZ46DUX8VDIJ9434kw237NkyFQG4ZqbCiU3hR9jflK/HvW3ve4OkDbkOpPNXAEmBiscWOx4LY1HIn4/8250DDf/QE7ROqH91qrs2vLP3t3CoP0JiugGXNMSU8ehXUydkyX3eWZX2d7iFvEUIdSa++V6H2gn+bmxoGi5LVX1/NW7tHkn5LNdhaBqmdQHzPZkOTSVvOdC+bXVdxfe9d3NSgNNqBvpL8nrZUh4BiwRy59tuXrx6YCGYxcGiXIQJ9dgEsBnvXnDIhRKVV3OMu6AiwU7cc0LG7iz5pCFsmNlHyZJpGnF4NmKR41DurJJm7Gmbg0D6LFTqEYcDPoXzaUDhAMOhTPARplwopky2LZzWi+pHCRldcz'
+$NotesUrl = 'https://github.com/Tofu-Worldview-AzerothCore/patches/releases/download/news/notes.txt'
 $Me = 'tofu-patcher.ps1'
 $Blizzard = @('patch.mpq', 'patch-2.mpq', 'patch-3.mpq')
 
@@ -541,6 +542,87 @@ try {
     }
   } catch {
     Warn "Could not update Wow.exe to inspect enemy players ($($_.Exception.Message)). Everything else works."
+  }
+
+  # ---- the login screen ----
+  # The stock client closes with "Your login interface files are corrupt" when a login screen file is changed. The first part takes the "signature is valid" branch for those files only; the checks of the in-game interface and of addons stay on.
+  # Data\patch-login.mpq (which WoW does not read under that name) goes to Data\enUS as patch-enUS-T.MPQ only when Wow.exe is patched, and the copy is taken away when it is not. patch-enUS-U.MPQ is the private file with the signup link from the client zip; it is never touched here.
+  $loginOff = 0xD9BDD
+  $loginStock = 'E8FEBD330083C41483F8037734FF2485B4A94D00'
+  $loginPatched = 'E8FEBD330083C414EB4E909090FF2485B4A94D00'
+  $loginReady = $false
+  try {
+    $bytes = [IO.File]::ReadAllBytes($exe)
+    $now = ''
+    if ($bytes.Length -ge $loginOff + 20) { $now = [BitConverter]::ToString($bytes, $loginOff, 20).Replace('-', '') }
+    $ver = (Get-Item -LiteralPath $exe).VersionInfo
+    if ($now -eq $loginPatched) {
+      $loginReady = $true
+    } elseif ($now -ne $loginStock -or ($ver.FileMajorPart -eq 3 -and $ver.FilePrivatePart -ne 12340)) {
+      Say '  note: this Wow.exe is not the standard 3.3.5a build, so it keeps the original login screen.'
+    } else {
+      $orig = Join-Path $Tofu 'Wow.exe.original'
+      if (-not (Test-Path -LiteralPath $orig)) { Copy-Item -LiteralPath $exe -Destination $orig }
+      $fs = [IO.File]::Open($exe, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::None)
+      try { $fs.Position = $loginOff + 8; $fs.Write([byte[]](0xEB, 0x4E, 0x90, 0x90, 0x90), 0, 5) } finally { $fs.Close() }
+      if ([BitConverter]::ToString([IO.File]::ReadAllBytes($exe), $loginOff, 20).Replace('-', '') -ne $loginPatched) { throw 'the new bytes did not stick' }
+      $loginReady = $true
+      Say '  allowed the Tofu login screen (Wow.exe updated; the original is in Tofu\Wow.exe.original)'
+      $script:Changed = $true
+    }
+  } catch {
+    Warn "Could not update Wow.exe for the Tofu login screen ($($_.Exception.Message)). Everything else works."
+  }
+  $locale = Join-Path $Data 'enUS'
+  $loginTo = Join-Path $locale 'patch-enUS-T.MPQ'
+  $notesTo = Join-Path $locale 'patch-enUS-V.MPQ'
+  try {
+    $login = $M.Data | Where-Object { $_.Name -eq 'patch-login.mpq' }
+    $loginFrom = Join-Path $Data 'patch-login.mpq'
+    if ($loginReady -and $login -and (Test-Path -LiteralPath $locale) -and (Test-Path -LiteralPath $loginFrom)) {
+      if (-not (Test-Path -LiteralPath $loginTo) -or (Get-Sha256 $loginTo) -ne $login.Sha256) {
+        Copy-Item -LiteralPath $loginFrom -Destination "$loginTo.part" -Force
+        Move-Item -LiteralPath "$loginTo.part" -Destination $loginTo -Force
+        Say '  installed the Tofu login screen'
+        $script:Changed = $true
+      }
+      Save-Hashes
+    } else {
+      foreach ($f in $loginTo, $notesTo) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } }
+    }
+  } catch {
+    Warn "Could not install the Tofu login screen ($($_.Exception.Message)). Everything else works."
+  }
+
+  # ---- the patch notes on the login screen ----
+  # Writes the signed notes.txt of the "news" release into patch-enUS-V.MPQ: a fixed head, the notes as Lua padded with spaces to 65,536 bytes, and a fixed tail (client-patches/tools/build_login.py in the internal repo makes the two ends). When the notes cannot be read, the last ones stay.
+  if (-not $Source -and (Test-Path -LiteralPath $loginTo)) {
+    try {
+      $notesFrom = Join-Path $Temp 'news-notes.txt'
+      if (Test-Path -LiteralPath $notesFrom) { Remove-Item -LiteralPath $notesFrom -Force }
+      if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
+        & curl.exe -L --fail --silent --connect-timeout 5 --max-time 15 -o $notesFrom $NotesUrl
+        if ($LASTEXITCODE -ne 0) { throw "curl exit code $LASTEXITCODE" }
+      } else {
+        Invoke-WebRequest -Uri $NotesUrl -OutFile $notesFrom -UseBasicParsing -TimeoutSec 15
+      }
+      $latin = [Text.Encoding]::GetEncoding(28591)
+      $text = $latin.GetString([IO.File]::ReadAllBytes($notesFrom))
+      $at = $text.LastIndexOf("`nsig`t")
+      if ($at -lt 0 -or -not $text.StartsWith("tofu-notes 1`n")) { throw 'not a notes file' }
+      [IO.File]::WriteAllBytes("$notesFrom.text", $latin.GetBytes($text.Substring(0, $at + 1)))
+      [IO.File]::WriteAllBytes("$notesFrom.sig", [Convert]::FromBase64String($text.Substring($at + 5).Trim()))
+      if (-not (Test-Signature "$notesFrom.text" "$notesFrom.sig")) { throw 'the signature is wrong' }
+      $notes = $text.Substring(13, $at + 1 - 13)
+      if ($notes.Length -gt 60000) { $notes = $notes.Substring(0, $notes.LastIndexOf("`n", 59999) + 1) }
+      if ($notes.Contains(']==]')) { throw 'the text would end the Lua string' }
+      $lua = ("TOFU_NOTES = [==[`n" + $notes + "]==]`n").PadRight(65536)
+      $mpq = [Convert]::FromBase64String('TVBRGiAAAABhAQEAAAADAEEAAQBBAQEAEAAAAAIAAAA=') + $latin.GetBytes($lua) + [Convert]::FromBase64String('SW50ZXJmYWNlXEdsdWVYTUxcVG9mdU5vdGVzLmx1YQ0KMzDDeSjZMpi8c2+fsohO6ReiBITEQL/KY797mAznGX4tq7NJ/ymgqwRtAhhRaXbekPkXI9lmPVyaJEfsDNGioLH1Wa2eB78efWF0bGbMJtHqzLUcXVAxybkBUBEt3Sl1MONuW3mEcZ869v6VrNZUgVGvTKQ+9Qj0HQP86gaioiBnxVM9eYtDE779EXRLEXi8JSbUwxobh3KEsesF8sjql68bGWNc7WKM+/6UjqQZWzfFMBsrl2L4uZy4YfHpJ7/jKIt40XErsNYyfBK1pBvZgkmTWdY2WLJnFcXR0/6iMCRf5aGycapVMrb7Z3VDzo3owvwbcEvQwUlMvFiK/l7nAKtnSD2h0wnK07o3+MlxVenAkgW43Qs7n61SpWurPfvo')
+      [IO.File]::WriteAllBytes("$notesTo.part", [byte[]]$mpq)
+      Move-Item -LiteralPath "$notesTo.part" -Destination $notesTo -Force
+    } catch {
+      Say "  note: the login screen keeps its last patch notes ($($_.Exception.Message))."
+    }
   }
 
   # ---- shortcut ----

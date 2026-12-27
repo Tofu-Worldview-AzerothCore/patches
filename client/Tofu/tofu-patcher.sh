@@ -420,6 +420,62 @@ case "$(inspect_bytes)" in
   *) say '  note: this Wow.exe is not the standard 3.3.5a build, so its inspect check was left alone (enemy players cannot be inspected).' ;;
 esac
 
+# ---- the login screen ----
+# The stock client closes with "Your login interface files are corrupt" when a login screen file is changed. The first part takes the "signature is valid" branch for those files only; the checks of the in-game interface and of addons stay on.
+# Data/patch-login.mpq (which WoW does not read under that name) goes to Data/enUS as patch-enUS-T.MPQ only when Wow.exe is patched, and the copy is taken away when it is not. patch-enUS-U.MPQ is the private file with the signup link from the client zip; it is never touched here.
+LOGIN_OFF=891869
+LOGIN_READY=0
+login_bytes() { od -An -tx1 -j "$LOGIN_OFF" -N 20 "$EXE" 2>/dev/null | tr -d ' \n'; }
+case "$(login_bytes)" in
+  e8febd330083c414eb4e909090ff2485b4a94d00) LOGIN_READY=1 ;;
+  e8febd330083c41483f8037734ff2485b4a94d00)
+    if { [ -f "$TOFU/Wow.exe.original" ] || cp -p "$EXE" "$TOFU/Wow.exe.original"; } && printf '\353\116\220\220\220' | dd of="$EXE" bs=1 seek=$((LOGIN_OFF + 8)) conv=notrunc 2>/dev/null && [ "$(login_bytes)" = e8febd330083c414eb4e909090ff2485b4a94d00 ]; then
+      LOGIN_READY=1
+      say '  allowed the Tofu login screen (Wow.exe updated; the original is in Tofu/Wow.exe.original)'
+      CHANGED=1
+    else
+      warn 'Could not update Wow.exe for the Tofu login screen. Everything else works.'
+    fi
+    ;;
+  *) say '  note: this Wow.exe is not the standard 3.3.5a build, so it keeps the original login screen.' ;;
+esac
+LOGIN_TO="$DATA/enUS/patch-enUS-T.MPQ"
+NOTES_TO="$DATA/enUS/patch-enUS-V.MPQ"
+LOGIN_SHA=$(grep "^data${TAB}patch-login.mpq$TAB" "$MF.clean" | cut -f 3)
+if [ "$LOGIN_READY" = 1 ] && [ -n "$LOGIN_SHA" ] && [ -d "$DATA/enUS" ] && [ -f "$DATA/patch-login.mpq" ]; then
+  if [ ! -f "$LOGIN_TO" ] || [ "$(sha256_of "$LOGIN_TO")" != "$LOGIN_SHA" ]; then
+    if cp "$DATA/patch-login.mpq" "$LOGIN_TO.part" && mv -f "$LOGIN_TO.part" "$LOGIN_TO"; then
+      say '  installed the Tofu login screen'
+      CHANGED=1
+    else
+      warn 'Could not install the Tofu login screen. Everything else works.'
+    fi
+  fi
+else
+  rm -f "$LOGIN_TO" "$NOTES_TO"
+fi
+
+# ---- the patch notes on the login screen ----
+# Writes the signed notes.txt of the "news" release into patch-enUS-V.MPQ: a fixed head, the notes as Lua padded with spaces to 65,536 bytes, and a fixed tail (client-patches/tools/build_login.py in the internal repo makes the two ends). When the notes cannot be read, the last ones stay.
+write_login_notes() {
+  local t="$TMP/login-notes" size
+  news notes > "$t.raw" || return 1
+  LC_ALL=C sed 1d "$t.raw" > "$t.text"
+  if [ "$(wc -c < "$t.text")" -gt 60000 ]; then head -c 60000 "$t.text" | LC_ALL=C sed '$d' > "$t.cut" && mv -f "$t.cut" "$t.text"; fi
+  LC_ALL=C grep -qF ']==]' "$t.text" && return 1
+  { printf 'TOFU_NOTES = [==[\n'; cat "$t.text"; printf ']==]\n'; } > "$t.lua"
+  size=$(wc -c < "$t.lua")
+  {
+    printf '%s' 'TVBRGiAAAABhAQEAAAADAEEAAQBBAQEAEAAAAAIAAAA=' | openssl base64 -d -A
+    cat "$t.lua"
+    head -c $((65536 - size)) /dev/zero | tr '\000' ' '
+    printf '%s' 'SW50ZXJmYWNlXEdsdWVYTUxcVG9mdU5vdGVzLmx1YQ0KMzDDeSjZMpi8c2+fsohO6ReiBITEQL/KY797mAznGX4tq7NJ/ymgqwRtAhhRaXbekPkXI9lmPVyaJEfsDNGioLH1Wa2eB78efWF0bGbMJtHqzLUcXVAxybkBUBEt3Sl1MONuW3mEcZ869v6VrNZUgVGvTKQ+9Qj0HQP86gaioiBnxVM9eYtDE779EXRLEXi8JSbUwxobh3KEsesF8sjql68bGWNc7WKM+/6UjqQZWzfFMBsrl2L4uZy4YfHpJ7/jKIt40XErsNYyfBK1pBvZgkmTWdY2WLJnFcXR0/6iMCRf5aGycapVMrb7Z3VDzo3owvwbcEvQwUlMvFiK/l7nAKtnSD2h0wnK07o3+MlxVenAkgW43Qs7n61SpWurPfvo' | openssl base64 -d -A
+  } > "$NOTES_TO.part"
+  [ "$(wc -c < "$NOTES_TO.part")" -eq 65889 ] || { rm -f "$NOTES_TO.part"; return 1; }
+  mv -f "$NOTES_TO.part" "$NOTES_TO"
+}
+if [ -f "$LOGIN_TO" ]; then write_login_notes || say '  note: the login screen keeps its last patch notes.'; fi
+
 # ---- clean up ----
 [ -d "$WOW/Tofu Patches" ] && rm -rf "$WOW/Tofu Patches" && say '  removed the old Tofu Patches folder'
 # Cache holds item, creature, and quest data from the server; clear it on a new release so server-side changes show.
