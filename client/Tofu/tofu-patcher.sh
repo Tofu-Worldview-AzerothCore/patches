@@ -288,7 +288,7 @@ EOF
 fi
 
 # ---- addons renamed by Tofu ----
-# Postal is now TofuMail and Sushi Sort is now TofuSort: delete the old folders and move each old settings file to the new name, never overwriting a new one.
+# Postal is now TofuMail, Sushi Sort is now TofuSort, and TofuSetup is now part of TofuUI (its variables keep their names): delete the old folders and move each old settings file to the new name, never overwriting a new one.
 rename_addon() {
   local old="$1" new="$2" oldvar="$3" newvar="$4" f t
   case "|$folders|" in *"|$new|"*) ;; *) return 0 ;; esac
@@ -306,6 +306,7 @@ EOF
 if [ -n "$ADDONS" ]; then
   rename_addon Postal TofuMail Postal3DB TofuMailDB
   rename_addon SushiSort TofuSort SOCD TofuSortDB
+  rename_addon TofuSetup TofuUI TofuSetupDB TofuSetupDB
 fi
 
 # ---- retired addons ----

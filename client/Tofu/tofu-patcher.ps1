@@ -363,9 +363,9 @@ try {
   }
 
   # ---- addons renamed by Tofu ----
-  # Postal is now TofuMail and Sushi Sort is now TofuSort: delete the old folders and move each old settings file to the new name, never overwriting a new one.
+  # Postal is now TofuMail, Sushi Sort is now TofuSort, and TofuSetup is now part of TofuUI (its variables keep their names): delete the old folders and move each old settings file to the new name, never overwriting a new one.
   if ($M.Addons) {
-    $renamed = @(@('Postal', 'TofuMail', 'Postal3DB', 'TofuMailDB'), @('SushiSort', 'TofuSort', 'SOCD', 'TofuSortDB'))
+    $renamed = @(@('Postal', 'TofuMail', 'Postal3DB', 'TofuMailDB'), @('SushiSort', 'TofuSort', 'SOCD', 'TofuSortDB'), @('TofuSetup', 'TofuUI', 'TofuSetupDB', 'TofuSetupDB'))
     foreach ($r in $renamed) {
       if ($M.Addons.Folders -notcontains $r[1]) { continue }
       try {
