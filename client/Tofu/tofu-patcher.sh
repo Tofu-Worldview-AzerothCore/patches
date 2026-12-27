@@ -1,6 +1,6 @@
 #!/bin/bash
 # Tofu WoW patcher for Mac (the Windows client running under CrossOver, Whisky, or Wine). "Tofu WoW (Mac).command" runs it with --launch.
-# Same job as tofu-patcher.ps1: reads the newest manifest.txt from the GitHub release of cdenq/wow-tofuworld-patches and makes this client match it, then starts WoW if it can.
+# Same job as tofu-patcher.ps1: reads the newest manifest.txt from this repo's latest GitHub release and makes this client match it, then starts WoW if it can.
 # Written for the bash 3.2 that ships with macOS: no associative arrays, no ${x,,}.
 
 set -u
@@ -93,7 +93,7 @@ KEEP=$(lower "$(grep "^keep$TAB" "$MF.clean" | cut -f 2- | tr '\t' ' ')")
 RETIRED=$(grep "^retired$TAB" "$MF.clean" | cut -f 2-)
 STANDARD=$(grep "^standard$TAB" "$MF.clean" | cut -f 2- | tr '\t' ' ')
 
-# ---- 1. the patcher scripts (this one restarts itself when it changes) ----
+# ---- the patcher scripts (this one restarts itself when it changes) ----
 RESTART=0
 while IFS="$TAB" read -r kind name sha size url rest <&3; do
   [ "$kind" = script ] || continue
@@ -111,7 +111,7 @@ say "  newest version: $VERSION"
 
 DATA_NAMES=$(lower "$(grep "^data$TAB" "$MF.clean" | cut -f 2 | tr '\n' ' ')")
 
-# ---- 2. move out every patch that is not Blizzard's, a kept HD patch, or a Tofu patch ----
+# ---- move out every patch that is not Blizzard's, a kept HD patch, or a Tofu patch ----
 shopt -s nullglob
 for f in "$DATA"/[Pp][Aa][Tt][Cc][Hh]-*.[Mm][Pp][Qq]; do
   n=$(basename "$f")
@@ -124,7 +124,7 @@ for f in "$DATA"/[Pp][Aa][Tt][Cc][Hh]-*.[Mm][Pp][Qq]; do
   CHANGED=1
 done
 
-# ---- 3. HD patches every player needs: copy from Data/OPTIONAL PATCHES when missing ----
+# ---- HD patches every player needs: copy from Data/OPTIONAL PATCHES when missing ----
 for p in $STANDARD; do
   [ -f "$DATA/$p" ] && continue
   if [ -f "$DATA/OPTIONAL PATCHES/$p" ]; then
@@ -135,7 +135,7 @@ for p in $STANDARD; do
   fi
 done
 
-# ---- 4. Tofu patches ----
+# ---- Tofu patches ----
 while IFS="$TAB" read -r kind name sha size url rest <&3; do
   [ "$kind" = data ] || continue
   dest="$DATA/$name"
@@ -151,7 +151,7 @@ while IFS="$TAB" read -r kind name sha size url rest <&3; do
   CHANGED=1
 done 3< "$MF.clean"
 
-# ---- 5. Tofu addon pack: replaces only the folders Tofu manages ----
+# ---- Tofu addon pack: replaces only the folders Tofu manages ----
 ADDONS=$(grep "^addons$TAB" "$MF.clean" | head -n 1)
 if [ -n "$ADDONS" ]; then
   IFS="$TAB" read -r kind name sha size url folders <<EOF
@@ -180,8 +180,8 @@ EOF
   fi
 fi
 
-# ---- 5a. addons renamed by Tofu ----
-# Postal is now TofuMail and Sushi Sort is now TofuSort. WoW names a settings file after its addon folder, so each old settings file moves to the new name (with its variable renamed) before the game starts; a new file that already exists is never replaced. The old folders are deleted even when they came with the client zip, because two copies of one addon would both act on the mailbox and the bags. Runs only when the pack holds the new addon.
+# ---- addons renamed by Tofu ----
+# Postal is now TofuMail and Sushi Sort is now TofuSort: delete the old folders and move each old settings file to the new name, never overwriting a new one.
 rename_addon() {
   local old="$1" new="$2" oldvar="$3" newvar="$4" f t
   case "|$folders|" in *"|$new|"*) ;; *) return 0 ;; esac
@@ -201,8 +201,8 @@ if [ -n "$ADDONS" ]; then
   rename_addon SushiSort TofuSort SOCD TofuSortDB
 fi
 
-# ---- 5a2. retired addons ----
-# Addons Tofu has replaced or no longer needs (the manifest's retired line, set in publish.sh). They came with the client zip, so the addon pack step above does not manage them. They are moved, never deleted, into Interface/Removed AddOns, which WoW does not read; their settings in WTF stay.
+# ---- retired addons ----
+# Addons from the client zip that the manifest's retired line lists are moved into Interface/Removed AddOns, which WoW does not read; their settings stay.
 while IFS= read -r d; do
   case "$d" in ''|Blizzard_*|*/*|*..*) continue ;; esac
   case "|${folders:-}|" in *"|$d|"*) continue ;; esac
@@ -219,8 +219,8 @@ done <<EOF
 $(printf '%s' "$RETIRED" | tr '\t' '\n')
 EOF
 
-# ---- 5b. client ID ----
-# A small addon that tells the server which WoW install this is, so the patch notes pop up once per client and not once per account (addons can only save settings per account). The ID is a hash of the computer's own machine ID and this folder, worked out again at every launch, so a copied client never shares one. Without it the game counts by account, so a failure here only prints a note.
+# ---- client ID ----
+# Writes a small addon holding a hash of the machine ID and this folder, so patch notes show once per client rather than once per account.
 if [ "$(uname)" = Darwin ]; then MACHINE=$(ioreg -rd1 -c IOPlatformExpertDevice 2>/dev/null | awk -F'"' '/IOPlatformUUID/ { print $4 }'); else MACHINE=$(cat /etc/machine-id 2>/dev/null); fi
 ID_DIR="$WOW/Interface/AddOns/TofuClientId"
 CLIENT_ID=''
@@ -229,7 +229,7 @@ if [ -z "$CLIENT_ID" ] || ! mkdir -p "$ID_DIR" || ! printf '%s\r\n' '## Interfac
   say '  note: could not write the client ID, so patch notes may pop up once per account.'
 fi
 
-# ---- 6. realmlist ----
+# ---- realmlist ----
 if [ -n "$REALMLIST" ]; then
   want="set realmlist $REALMLIST"
   found=0
@@ -243,8 +243,8 @@ if [ -n "$REALMLIST" ]; then
   [ "$found" = 1 ] || warn 'Could not find realmlist.wtf in any Data language folder.'
 fi
 
-# ---- 6b. Wow.exe name check ----
-# The stock 3.3.5a client (build 12340) checks character names itself (ValidateName, file offset 0x2B0390 = 2818960) and refuses digits, three letters in a row, and reserved names before the server sees them. Tofu Worldview lets the server decide, so that function is made to return CHAR_NAME_SUCCESS (0x57) at once: 55 8B EC 8B 45 08 becomes B8 57 00 00 00 C3 (mov eax, 0x57; ret), the same change mod-two-names documents. Only a Wow.exe with exactly the stock or the patched bytes there is touched, and the first change saves the original as Tofu/Wow.exe.original.
+# ---- Wow.exe name check ----
+# The stock 3.3.5a client (build 12340) rejects digits, three letters in a row, and reserved names in character names (ValidateName); make that function return CHAR_NAME_SUCCESS so the server decides, as mod-two-names does.
 EXE="$WOW/Wow.exe"
 NAME_OFF=2818960
 name_bytes() { od -An -tx1 -j "$NAME_OFF" -N 6 "$EXE" 2>/dev/null | tr -d ' \n'; }
@@ -261,8 +261,8 @@ case "$(name_bytes)" in
   *) say '  note: this Wow.exe is not the standard 3.3.5a build, so its name check was left alone (character names may be limited to letters).' ;;
 esac
 
-# ---- 6c. Wow.exe raid level check ----
-# The stock 3.3.5a client (build 12340) refuses to send the convert-to-raid request when the player is below level 10: Script_ConvertToRaid at 0x574A00 does `cmp dword ptr [ecx+0xC0], 0xA` then `jl` (file offset 0x173E59 = 1523289, 83 B9 C0 00 00 00 0A 7C 3E). Tofu Worldview sets the raid level limit in worldserver.conf (Group.Raid.LevelRestriction), so the limit in the client is lowered to 1: the 0A becomes 01 and the check can never fail. Only a Wow.exe with exactly the stock or the patched bytes there is touched, and the first change saves the original as Tofu/Wow.exe.original. The matching button check in the UI is handled by the TofuRaidFix addon.
+# ---- Wow.exe raid level check ----
+# The stock client will not convert a group to a raid below level 10 (Script_ConvertToRaid); lower its limit to 1 and let Group.Raid.LevelRestriction in worldserver.conf decide. The TofuRaidFix addon handles the matching UI button.
 RAID_OFF=1523289
 raid_bytes() { od -An -tx1 -j "$RAID_OFF" -N 9 "$EXE" 2>/dev/null | tr -d ' \n'; }
 case "$(raid_bytes)" in
@@ -278,8 +278,8 @@ case "$(raid_bytes)" in
   *) say '  note: this Wow.exe is not the standard 3.3.5a build, so its raid level check was left alone (raid groups may need level 10).' ;;
 esac
 
-# ---- 6d. Wow.exe memory limit (Large Address Aware) ----
-# The stock 3.3.5a client (build 12340) is a 32-bit program without the IMAGE_FILE_LARGE_ADDRESS_AWARE flag, so it gets 2 GB of address space (Wine honors the flag too); Tofu's retail models (patch-m), HD characters, playerbots, and addons fill that and the client crashes with "Not enough memory resources are available to process this command" (M2Shared.cpp). The flag is bit 0x0020 of the PE header's Characteristics field at file offset 0x126 = 294 (e_lfanew 0x110 + 0x16): stock 03 01 (0x0103) becomes 23 01 (0x0123), which gives the client 4 GB. No code changes, and the header checksum is not checked for programs. Only a Wow.exe with exactly the stock or the patched bytes there (and e_lfanew 0x110) is touched, and the first change saves the original as Tofu/Wow.exe.original.
+# ---- Wow.exe memory limit (Large Address Aware) ----
+# Set the Large Address Aware bit (0x0020) in the PE header's Characteristics field so the 32-bit client gets 4 GB of address space instead of 2 GB and stops running out of memory with HD models and addons.
 LAA_OFF=294
 laa_bytes() { [ "$(od -An -tx1 -j 60 -N 4 "$EXE" 2>/dev/null | tr -d ' \n')" = 10010000 ] && od -An -tx1 -j "$LAA_OFF" -N 2 "$EXE" 2>/dev/null | tr -d ' \n'; }
 case "$(laa_bytes)" in
@@ -295,8 +295,8 @@ case "$(laa_bytes)" in
   *) say '  note: this Wow.exe is not the standard 3.3.5a build, so its memory limit was left alone (it may crash when it runs out of memory).' ;;
 esac
 
-# ---- 6e. Wow.exe inspecting enemy players ----
-# The stock 3.3.5a client (build 12340) refuses to inspect a player you can attack: CanInspect (0x522710) and the check it shares with NotifyInspect (0x520410) both ask whether you can attack the player and give up when you can. Tofu Worldview allows it, so the jump after each of the two questions is taken out: at file offset 0x11F85F = 1177695 75 4D becomes 90 90, and at 0x121BAA = 1186730 75 4F becomes 90 90. The range check and the check that it is a player stay. Only a Wow.exe with exactly the stock or the patched bytes at both places is touched, and the first change saves the original as Tofu/Wow.exe.original. The server answers through mod-forever-journal, and the Journal addon puts Inspect into the menu.
+# ---- Wow.exe inspecting enemy players ----
+# The stock client will not inspect a player you can attack (CanInspect and NotifyInspect); remove the two jumps that give up. The server side is mod-forever-journal and the Journal addon adds Inspect to the menu.
 INSPECT_A=1177695
 INSPECT_B=1186730
 inspect_bytes() { od -An -tx1 -j $((INSPECT_A - 2)) -N 6 "$EXE" 2>/dev/null | tr -d ' \n'; od -An -tx1 -j $((INSPECT_B - 2)) -N 6 "$EXE" 2>/dev/null | tr -d ' \n'; }
@@ -313,9 +313,9 @@ case "$(inspect_bytes)" in
   *) say '  note: this Wow.exe is not the standard 3.3.5a build, so its inspect check was left alone (enemy players cannot be inspected).' ;;
 esac
 
-# ---- 7. clean up ----
+# ---- clean up ----
 [ -d "$WOW/Tofu Patches" ] && rm -rf "$WOW/Tofu Patches" && say '  removed the old Tofu Patches folder'
-# Cache holds the item, creature, and quest data the server sends. It is cleared only when the release version changes (Chris, 2026-12-20), so a server-side change the client must see (custom SQL with no new patch) ships with a publish.
+# Cache holds item, creature, and quest data from the server; clear it on a new release so server-side changes show.
 OLD_VERSION=''
 [ -f "$TOFU/version.txt" ] && OLD_VERSION=$(head -n 1 "$TOFU/version.txt" | tr -d '\r' | tr -d ' ')
 if [ "$OLD_VERSION" != "$VERSION" ]; then

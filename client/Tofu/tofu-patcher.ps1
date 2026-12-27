@@ -1,5 +1,5 @@
 # Tofu WoW patcher for Windows. "Tofu WoW (Windows).bat" runs it with -Launch.
-# It reads the newest manifest.txt from the GitHub release of cdenq/wow-tofuworld-patches and makes this client match it: Tofu patches in Data, the HD patch keep list, the Tofu addon pack, and realmlist.wtf. Then it starts WoW.
+# It reads the newest manifest.txt from this repo's latest GitHub release and makes this client match it: Tofu patches in Data, the HD patch keep list, the Tofu addon pack, and realmlist.wtf. Then it starts WoW.
 # -Source <folder> reads manifest.txt and every file from that folder instead of GitHub (used by publish.sh on the host).
 param(
   [string]$WowDir = '',
@@ -150,7 +150,7 @@ try {
 }
 
 try {
-  # ---- 1. the patcher scripts (this one restarts itself when it changes) ----
+  # ---- the patcher scripts (this one restarts itself when it changes) ----
   $restart = $false
   foreach ($s in $M.Scripts) {
     $dest = Join-Path $Tofu $s.Name
@@ -170,7 +170,7 @@ try {
 
   Say "  newest version: $($M.Version)"
 
-  # ---- 2. move out every patch that is not Blizzard's, a kept HD patch, or a Tofu patch ----
+  # ---- move out every patch that is not Blizzard's, a kept HD patch, or a Tofu patch ----
   $allowed = @($Blizzard) + @($M.Keep) + @($M.Data | ForEach-Object { $_.Name.ToLower() })
   $moved = Join-Path $Data 'Removed Patches'
   foreach ($f in Get-ChildItem -LiteralPath $Data -Filter 'patch-*.mpq' -File) {
@@ -185,7 +185,7 @@ try {
     $script:Changed = $true
   }
 
-  # ---- 3. HD patches every player needs: copy from Data\OPTIONAL PATCHES when missing ----
+  # ---- HD patches every player needs: copy from Data\OPTIONAL PATCHES when missing ----
   $opt = Join-Path $Data 'OPTIONAL PATCHES'
   foreach ($p in $M.Standard) {
     if (Test-Path -LiteralPath (Join-Path $Data $p)) { continue }
@@ -198,7 +198,7 @@ try {
     }
   }
 
-  # ---- 4. Tofu patches ----
+  # ---- Tofu patches ----
   foreach ($d in $M.Data) {
     $dest = Join-Path $Data $d.Name
     $have = ''
@@ -214,7 +214,7 @@ try {
   }
   Save-Hashes
 
-  # ---- 5. Tofu addon pack: replaces only the folders Tofu manages ----
+  # ---- Tofu addon pack: replaces only the folders Tofu manages ----
   if ($M.Addons) {
     $haveSha = ''
     if (Test-Path -LiteralPath $AddonSha) { $haveSha = (Get-Content -LiteralPath $AddonSha | Select-Object -First 1) }
@@ -241,8 +241,8 @@ try {
     }
   }
 
-  # ---- 5a. addons renamed by Tofu ----
-  # Postal is now TofuMail and Sushi Sort is now TofuSort. WoW names a settings file after its addon folder, so each old settings file moves to the new name (with its variable renamed) before the game starts; a new file that already exists is never replaced. The old folders are deleted even when they came with the client zip, because two copies of one addon would both act on the mailbox and the bags. Runs only when the pack holds the new addon.
+  # ---- addons renamed by Tofu ----
+  # Postal is now TofuMail and Sushi Sort is now TofuSort: delete the old folders and move each old settings file to the new name, never overwriting a new one.
   if ($M.Addons) {
     $renamed = @(@('Postal', 'TofuMail', 'Postal3DB', 'TofuMailDB'), @('SushiSort', 'TofuSort', 'SOCD', 'TofuSortDB'))
     foreach ($r in $renamed) {
@@ -266,8 +266,8 @@ try {
     }
   }
 
-  # ---- 5a2. retired addons ----
-  # Addons Tofu has replaced or no longer needs (the manifest's retired line, set in publish.sh). They came with the client zip, so the addon pack step above does not manage them. They are moved, never deleted, into Interface\Removed AddOns, which WoW does not read; their settings in WTF stay.
+  # ---- retired addons ----
+  # Addons from the client zip that the manifest's retired line lists are moved into Interface\Removed AddOns, which WoW does not read; their settings stay.
   foreach ($name in $M.Retired) {
     if ($name -like 'Blizzard_*' -or $name -match '[\\/:]' -or $name -match '\.\.') { continue }
     if ($M.Addons -and $M.Addons.Folders -contains $name) { continue }
@@ -284,8 +284,8 @@ try {
     } catch { Warn "could not move the retired addon ${name}: $($_.Exception.Message)" }
   }
 
-  # ---- 5b. client ID ----
-  # A small addon that tells the server which WoW install this is, so the patch notes pop up once per client and not once per account (addons can only save settings per account). The ID is a hash of Windows' own machine ID and this folder, worked out again at every launch, so a copied client never shares one. Without it the game counts by account, so a failure here only prints a note.
+  # ---- client ID ----
+  # Writes a small addon holding a hash of the machine ID and this folder, so patch notes show once per client rather than once per account.
   try {
     $machine = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Cryptography' -Name MachineGuid).MachineGuid
     $sha = [Security.Cryptography.SHA1]::Create()
@@ -298,7 +298,7 @@ try {
     Say "  note: could not write the client ID ($($_.Exception.Message)), so patch notes may pop up once per account."
   }
 
-  # ---- 6. realmlist ----
+  # ---- realmlist ----
   if ($M.Realmlist) {
     $want = "set realmlist $($M.Realmlist)"
     $files = @(Get-ChildItem -LiteralPath $Data -Directory | ForEach-Object { Join-Path $_.FullName 'realmlist.wtf' } | Where-Object { Test-Path -LiteralPath $_ })
@@ -312,8 +312,8 @@ try {
     }
   }
 
-  # ---- 6b. Wow.exe name check ----
-  # The stock 3.3.5a client (build 12340) checks character names itself (ValidateName, file offset 0x2B0390) and refuses digits, three letters in a row, and reserved names before the server sees them. Tofu Worldview lets the server decide, so that function is made to return CHAR_NAME_SUCCESS (0x57) at once: 55 8B EC 8B 45 08 becomes B8 57 00 00 00 C3 (mov eax, 0x57; ret), the same change mod-two-names documents. Only a Wow.exe with exactly the stock or the patched bytes there is touched, and the first change saves the original as Tofu\Wow.exe.original.
+  # ---- Wow.exe name check ----
+  # The stock 3.3.5a client (build 12340) rejects digits, three letters in a row, and reserved names in character names (ValidateName); make that function return CHAR_NAME_SUCCESS so the server decides, as mod-two-names does.
   $exe = Join-Path $WowDir 'Wow.exe'
   $nameOff = 0x2B0390
   $nameStock = [byte[]](0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x08)
@@ -339,8 +339,8 @@ try {
     Warn "Could not update Wow.exe to allow numbers in character names ($($_.Exception.Message)). Everything else works."
   }
 
-  # ---- 6c. Wow.exe raid level check ----
-  # The stock 3.3.5a client (build 12340) refuses to send the convert-to-raid request when the player is below level 10: Script_ConvertToRaid at 0x574A00 does cmp dword ptr [ecx+0xC0], 0xA then jl (file offset 0x173E59, 83 B9 C0 00 00 00 0A 7C 3E). Tofu Worldview sets the raid level limit in worldserver.conf (Group.Raid.LevelRestriction), so the limit in the client is lowered to 1: the 0A becomes 01 and the check can never fail. Only a Wow.exe with exactly the stock or the patched bytes there is touched, and the first change saves the original as Tofu\Wow.exe.original. The matching button check in the UI is handled by the TofuRaidFix addon.
+  # ---- Wow.exe raid level check ----
+  # The stock client will not convert a group to a raid below level 10 (Script_ConvertToRaid); lower its limit to 1 and let Group.Raid.LevelRestriction in worldserver.conf decide. The TofuRaidFix addon handles the matching UI button.
   $raidOff = 0x173E59
   $raidStock = [byte[]](0x83, 0xB9, 0xC0, 0x00, 0x00, 0x00, 0x0A, 0x7C, 0x3E)
   $raidPatched = [byte[]](0x83, 0xB9, 0xC0, 0x00, 0x00, 0x00, 0x01, 0x7C, 0x3E)
@@ -365,8 +365,8 @@ try {
     Warn "Could not update Wow.exe to allow low-level raid groups ($($_.Exception.Message)). Everything else works."
   }
 
-  # ---- 6d. Wow.exe memory limit (Large Address Aware) ----
-  # The stock 3.3.5a client (build 12340) is a 32-bit program without the IMAGE_FILE_LARGE_ADDRESS_AWARE flag, so Windows gives it 2 GB of address space; Tofu's retail models (patch-m), HD characters, playerbots, and addons fill that and the client crashes with "Not enough memory resources are available to process this command" (M2Shared.cpp). The flag is bit 0x0020 of the PE header's Characteristics field at file offset 0x126 (e_lfanew 0x110 + 0x16): stock 03 01 (0x0103) becomes 23 01 (0x0123), which gives the client 4 GB on 64-bit Windows. No code changes, and the header checksum is not checked for programs. Only a Wow.exe with exactly the stock or the patched bytes there is touched, and the first change saves the original as Tofu\Wow.exe.original.
+  # ---- Wow.exe memory limit (Large Address Aware) ----
+  # Set the Large Address Aware bit (0x0020) in the PE header's Characteristics field so the 32-bit client gets 4 GB of address space instead of 2 GB and stops running out of memory with HD models and addons.
   $laaOff = 0x126
   $laaStock = [byte[]](0x03, 0x01)
   $laaPatched = [byte[]](0x23, 0x01)
@@ -394,8 +394,8 @@ try {
     Warn "Could not update Wow.exe to use more memory ($($_.Exception.Message)). Everything else works."
   }
 
-  # ---- 6e. Wow.exe inspecting enemy players ----
-  # The stock 3.3.5a client (build 12340) refuses to inspect a player you can attack: CanInspect (0x522710) and the check it shares with NotifyInspect (0x520410) both ask whether you can attack the player and give up when you can. Tofu Worldview allows it, so the jump after each of the two questions is taken out: at file offset 0x11F85F 75 4D becomes 90 90, and at 0x121BAA 75 4F becomes 90 90. The range check and the check that it is a player stay. Only a Wow.exe with exactly the stock or the patched bytes at both places is touched, and the first change saves the original as Tofu\Wow.exe.original. The server answers through mod-forever-journal, and the Journal addon puts Inspect into the menu.
+  # ---- Wow.exe inspecting enemy players ----
+  # The stock client will not inspect a player you can attack (CanInspect and NotifyInspect); remove the two jumps that give up. The server side is mod-forever-journal and the Journal addon adds Inspect to the menu.
   $inspectAt = @(0x11F85D, 0x121BA8)
   $inspectStock = @('84C0754D8B16', '84C0754F8B17')
   $inspectPatched = @('84C090908B16', '84C090908B17')
@@ -423,10 +423,10 @@ try {
     Warn "Could not update Wow.exe to inspect enemy players ($($_.Exception.Message)). Everything else works."
   }
 
-  # ---- 7. clean up ----
+  # ---- clean up ----
   $legacy = Join-Path $WowDir 'Tofu Patches'
   if (Test-Path -LiteralPath $legacy) { Remove-Item -LiteralPath $legacy -Recurse -Force; Say '  removed the old Tofu Patches folder' }
-  # Cache holds the item, creature, and quest data the server sends. It is cleared only when the release version changes (Chris, 2026-12-20), so a server-side change the client must see (custom SQL with no new patch) ships with a publish.
+  # Cache holds item, creature, and quest data from the server; clear it on a new release so server-side changes show.
   $cache = Join-Path $WowDir 'Cache'
   $versionFile = Join-Path $Tofu 'version.txt'
   $oldVersion = ''
