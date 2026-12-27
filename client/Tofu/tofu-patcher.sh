@@ -43,24 +43,24 @@ start_wow() {
 
 # Hashes are cached by size and modified time, so large patches are not re-hashed on every launch.
 touch "$HASHES" 2>/dev/null
-sha1_of() {
+sha256_of() {
   local f="$1" st line h
   if [ "$(uname)" = Darwin ]; then st=$(stat -f "%z$TAB%m" "$f"); else st=$(stat -c "%s$TAB%Y" "$f"); fi
   line=$(grep -F -- "$f$TAB$st$TAB" "$HASHES" | head -n 1)
-  if [ -n "$line" ]; then printf '%s\n' "${line##*$TAB}"; return; fi
-  h=$(shasum -a 1 "$f" | cut -d' ' -f1)
+  if [ -n "$line" ] && [ "$(printf '%s' "${line##*$TAB}" | wc -c)" -eq 64 ]; then printf '%s\n' "${line##*$TAB}"; return; fi
+  h=$(shasum -a 256 "$f" | cut -d' ' -f1)
   grep -v -F -- "$f$TAB" "$HASHES" > "$HASHES.tmp"
   printf '%s\n' "$f$TAB$st$TAB$h" >> "$HASHES.tmp"
   mv "$HASHES.tmp" "$HASHES"
   printf '%s\n' "$h"
 }
 
-# Downloads a file, checks its SHA-1, and only then moves it into place.
-install_file() { # name sha1 url dest
+# Downloads a file, checks its SHA-256, and only then moves it into place.
+install_file() { # name sha256 url dest
   local part="$TMP/$1.part" got
   rm -f "$part"
   curl -L --fail --retry 3 --show-error --progress-bar -o "$part" "$3" || { rm -f "$part"; return 1; }
-  got=$(shasum -a 1 "$part" | cut -d' ' -f1)
+  got=$(shasum -a 256 "$part" | cut -d' ' -f1)
   if [ "$got" != "$2" ]; then rm -f "$part"; say "  $1 did not match its checksum after downloading"; return 1; fi
   rm -f "$4"
   mv "$part" "$4"
@@ -95,10 +95,11 @@ STANDARD=$(grep "^standard$TAB" "$MF.clean" | cut -f 2- | tr '\t' ' ')
 
 # ---- the patcher scripts (this one restarts itself when it changes) ----
 RESTART=0
-while IFS="$TAB" read -r kind name sha size url rest <&3; do
+# A script line keeps a SHA-1 in the third column for patchers from before SHA-256 and has its SHA-256 in the sixth.
+while IFS="$TAB" read -r kind name sha1 size url sha rest <&3; do
   [ "$kind" = script ] || continue
   dest="$TOFU/$name"
-  if [ -f "$dest" ] && [ "$(sha1_of "$dest")" = "$sha" ]; then continue; fi
+  if [ -f "$dest" ] && [ "$(sha256_of "$dest")" = "$sha" ]; then continue; fi
   install_file "$name" "$sha" "$url" "$dest" || stop_with "Update failed while downloading $name. Check that you are online, then try again."
   say "  updated $name"
   [ "$name" = "$ME" ] && RESTART=1
@@ -142,7 +143,7 @@ while IFS="$TAB" read -r kind name sha size url rest <&3; do
   # Find an existing copy whatever its letter case.
   for e in "$DATA"/*; do [ "$(lower "$(basename "$e")")" = "$(lower "$name")" ] && dest="$e"; done
   have=''
-  [ -f "$dest" ] && have=$(sha1_of "$dest")
+  [ -f "$dest" ] && have=$(sha256_of "$dest")
   [ "$have" = "$sha" ] && continue
   if [ "$url" = bundled ]; then warn "$name is missing or out of date, and it is too large to download here. Ask Chris for the current client."; continue; fi
   say "  downloading $name ($((size / 1048576)) MB)"

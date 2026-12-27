@@ -48,17 +48,17 @@ $script:Cache = @{}
 if (Test-Path -LiteralPath $HashFile) {
   foreach ($l in Get-Content -LiteralPath $HashFile) {
     $p = $l -split "`t"
-    if ($p.Count -eq 4) { $script:Cache[$p[0]] = $p }
+    if ($p.Count -eq 4 -and $p[3].Length -eq 64) { $script:Cache[$p[0]] = $p }
   }
 }
-function Get-Sha1([string]$path) {
+function Get-Sha256([string]$path) {
   $f = Get-Item -LiteralPath $path
   $key = $f.FullName.ToLower()
   $size = [string]$f.Length
   $stamp = [string]$f.LastWriteTimeUtc.Ticks
   $c = $script:Cache[$key]
   if ($c -and $c[1] -eq $size -and $c[2] -eq $stamp) { return $c[3] }
-  $h = (Get-FileHash -LiteralPath $path -Algorithm SHA1).Hash.ToLower()
+  $h = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLower()
   $script:Cache[$key] = @($key, $size, $stamp, $h)
   return $h
 }
@@ -82,12 +82,12 @@ function Get-TofuFile([string]$name, [string]$url, [string]$dest) {
   }
 }
 
-# Gets a file, checks its SHA-1, and only then moves it into place, so a failed download never leaves a broken file.
+# Gets a file, checks its SHA-256, and only then moves it into place, so a failed download never leaves a broken file.
 function Install-TofuFile($entry, [string]$dest) {
   $tmp = Join-Path $Temp ($entry.Name + '.part')
   Get-TofuFile $entry.Name $entry.Url $tmp
-  $got = (Get-FileHash -LiteralPath $tmp -Algorithm SHA1).Hash.ToLower()
-  if ($got -ne $entry.Sha1) {
+  $got = (Get-FileHash -LiteralPath $tmp -Algorithm SHA256).Hash.ToLower()
+  if ($got -ne $entry.Sha256) {
     Remove-Item -LiteralPath $tmp -Force
     throw "$($entry.Name) did not match its checksum after downloading"
   }
@@ -111,7 +111,10 @@ function Read-Manifest([string]$path) {
       'retired' { $m.Retired = @($rest | Where-Object { $_ }) }
       default {
         if ($p[0] -in @('script', 'data', 'addons')) {
-          $e = [pscustomobject]@{ Name = $p[1]; Sha1 = $p[2].ToLower(); Size = [int64]$p[3]; Url = $p[4]; Folders = @() }
+          # A script line keeps a SHA-1 in the third column for patchers from before SHA-256 and has its SHA-256 in the sixth.
+          $hash = if ($p[0] -eq 'script') { [string]$p[5] } else { [string]$p[2] }
+          if ($hash -notmatch '^[0-9a-f]{64}$') { throw "the manifest has no SHA-256 for $($p[1])" }
+          $e = [pscustomobject]@{ Name = $p[1]; Sha256 = $hash; Size = [int64]$p[3]; Url = $p[4]; Folders = @() }
           if ($p[0] -eq 'addons' -and $p.Count -gt 5) { $e.Folders = @($p[5] -split '\|' | Where-Object { $_ }) }
           if ($p[0] -eq 'script') { $m.Scripts += $e }
           elseif ($p[0] -eq 'data') { $m.Data += $e }
@@ -154,7 +157,7 @@ try {
   $restart = $false
   foreach ($s in $M.Scripts) {
     $dest = Join-Path $Tofu $s.Name
-    if ((Test-Path -LiteralPath $dest) -and (Get-Sha1 $dest) -eq $s.Sha1) { continue }
+    if ((Test-Path -LiteralPath $dest) -and (Get-Sha256 $dest) -eq $s.Sha256) { continue }
     Install-TofuFile $s $dest
     Say "  updated $($s.Name)"
     if ($s.Name -eq $Me) { $restart = $true }
@@ -202,8 +205,8 @@ try {
   foreach ($d in $M.Data) {
     $dest = Join-Path $Data $d.Name
     $have = ''
-    if (Test-Path -LiteralPath $dest) { $have = Get-Sha1 $dest }
-    if ($have -eq $d.Sha1) { continue }
+    if (Test-Path -LiteralPath $dest) { $have = Get-Sha256 $dest }
+    if ($have -eq $d.Sha256) { continue }
     if ($d.Url -eq 'bundled' -and -not ($Source -and (Test-Path -LiteralPath (Join-Path $Source $d.Name)))) {
       Warn "$($d.Name) is missing or out of date, and it is too large to download here. Ask Chris for the current client."
       continue
@@ -220,7 +223,7 @@ try {
     if (Test-Path -LiteralPath $AddonSha) { $haveSha = (Get-Content -LiteralPath $AddonSha | Select-Object -First 1) }
     $addonDir = Join-Path $WowDir 'Interface\AddOns'
     $missing = @($M.Addons.Folders | Where-Object { -not (Test-Path -LiteralPath (Join-Path $addonDir $_)) })
-    if ($haveSha -ne $M.Addons.Sha1 -or $missing.Count -gt 0) {
+    if ($haveSha -ne $M.Addons.Sha256 -or $missing.Count -gt 0) {
       Say ("  downloading addons ({0:N0} MB)" -f ($M.Addons.Size / 1MB))
       $zip = Join-Path $Temp $M.Addons.Name
       Install-TofuFile $M.Addons $zip
@@ -235,7 +238,7 @@ try {
       Expand-Archive -LiteralPath $zip -DestinationPath $addonDir -Force
       Remove-Item -LiteralPath $zip -Force
       Set-Content -LiteralPath $AddonFolders -Value $M.Addons.Folders -Encoding UTF8
-      Set-Content -LiteralPath $AddonSha -Value $M.Addons.Sha1 -Encoding ASCII
+      Set-Content -LiteralPath $AddonSha -Value $M.Addons.Sha256 -Encoding ASCII
       Say "  installed $($M.Addons.Folders.Count) addon folders"
       $script:Changed = $true
     }
