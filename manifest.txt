@@ -1,12 +1,12 @@
-# Tofu WoW manifest, written by publish.sh. Tab-separated. Lines: version, realmlist, keep, standard, retired, then script/data/addons: kind name sha1 size url [addon folders separated by |].
-version	2026.12.27.1
+# Tofu WoW manifest, written by publish.sh. Tab-separated. Lines: version, realmlist, keep, standard, retired, then script: name sha1 size url sha256, and data/addons: name sha256 size url [addon folders separated by |]. manifest.sig signs this file.
+version	2026.12.27.2
 realmlist	tofutemple.zapto.org
 keep	patch-h.mpq	patch-s.mpq
 standard	Patch-H.MPQ
 retired	AckisRecipeList	AtlasLootFu	CarboniteTransfer	ErrCap	GearScoreLite	YssBossLoot
-script	tofu-patcher.ps1	876fa71a7ad66311fe3cd24085725d7671df898a	24103	https://github.com/Tofu-Worldview-AzerothCore/patches/releases/download/v2026.12.27.1/tofu-patcher.ps1
-script	tofu-patcher.sh	e7ad6ee2add1bf5ffcc813a5498c36160fdfec5a	16201	https://github.com/Tofu-Worldview-AzerothCore/patches/releases/download/v2026.12.27.1/tofu-patcher.sh
-data	patch-p.mpq	3857565b92ce94655a434e44790971db5f45d7d7	25908765	https://github.com/Tofu-Worldview-AzerothCore/patches/releases/download/v2026.11.18.4/patch-p.mpq
-data	patch-z.mpq	bb2c2358fe4086ab69f4b97d09101329ea4e7488	118097196	https://github.com/Tofu-Worldview-AzerothCore/patches/releases/download/v2026.12.26.7/patch-z.mpq
-data	patch-m.mpq	c27241b4deede20bc9ae5b063bf4b7598a0db635	2816745080	bundled
-addons	TofuWorldview-AddOns.zip	127241f6a803e3dcb014b60a24163272b3ef823f	2883999	https://github.com/Tofu-Worldview-AzerothCore/patches/releases/download/v2026.12.27.1/TofuWorldview-AddOns.zip	Journal|TofuBot|TofuMail|TofuOrigins|TofuQuestShelf|TofuRaidFix|TofuSetup|TofuSort|TofuWealth
+script	tofu-patcher.ps1	24cf7e6ce35a05e138856ad09ddfa4e171ba0761	27191	https://github.com/Tofu-Worldview-AzerothCore/patches/releases/download/v2026.12.27.2/tofu-patcher.ps1	2faa7603134241a75549cffa4720d23761ce5f4fe6e92923dc64315f5c7e4de1
+script	tofu-patcher.sh	18d2d3bd4c082b7701959e880b96110bf68ace62	18566	https://github.com/Tofu-Worldview-AzerothCore/patches/releases/download/v2026.12.27.2/tofu-patcher.sh	213c04e8348fad001250298321d68a8cb86ecbb147be0cf678824480769c9cc4
+data	patch-p.mpq	6521bd95e1bb065317753fdaab630269f6ea9958dd8e2f21fc8188fb31d62ec0	25908765	https://github.com/Tofu-Worldview-AzerothCore/patches/releases/download/v2026.12.27.2/patch-p.mpq
+data	patch-z.mpq	afaf29c50ff66e0fdf8e68f5e7bb7f468dffc09fb7ab61c26a096895bf701019	118097741	https://github.com/Tofu-Worldview-AzerothCore/patches/releases/download/v2026.12.27.2/patch-z.mpq
+data	patch-m.mpq	a19f2ad4e40220530bbda47689bd265dfcd2b29842e784fe3545f66117efb800	2816745080	bundled
+addons	TofuWorldview-AddOns.zip	f7384fbae1dccbeaa28f0b6c4419823cc9ad6e934c70e491c8851db8dda9910e	2789008	https://github.com/Tofu-Worldview-AzerothCore/patches/releases/download/v2026.12.27.2/TofuWorldview-AddOns.zip	Journal|TofuBot|TofuMail|TofuOrigins|TofuQuestShelf|TofuRaidFix|TofuSetup|TofuSort|TofuWealth
