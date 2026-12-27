@@ -1,10 +1,11 @@
 #!/bin/bash
-# Tofu WoW patcher for Mac (the Windows client running under CrossOver, Whisky, or Wine). "Tofu WoW (Mac).command" runs it with --launch.
-# Same job as tofu-patcher.ps1: reads the newest manifest.txt from this repo's latest GitHub release and makes this client match it, then starts WoW if it can.
+# Tofu Worldview patcher for Mac (the Windows client running under CrossOver, Whisky, or Wine). "Tofu Worldview (Mac).command" runs it with --launch.
+# Same job as tofu-patcher.ps1: reads the newest manifest.txt from this repo's latest GitHub release and makes this client match it, then shows the server status and the newest patch notes (tofu-launcher.ps1 shows them in a window on Windows), and starts WoW if it can.
 # Written for the bash 3.2 that ships with macOS: no associative arrays, no ${x,,}.
 
 set -u
 MANIFEST_URL="${TOFU_MANIFEST_URL:-https://github.com/Tofu-Worldview-AzerothCore/patches/releases/latest/download/manifest.txt}"
+NEWS_URL="${TOFU_NEWS_URL:-https://github.com/Tofu-Worldview-AzerothCore/patches/releases/download/news/}"
 ME='tofu-patcher.sh'
 # The public half of the key that signs manifest.txt. tofu-patcher.ps1 carries the same key as its RSA modulus.
 SIGNING_KEY='-----BEGIN PUBLIC KEY-----
@@ -40,12 +41,82 @@ stop_with() { printf '\n%s\nIf this keeps happening, send Chris a screenshot of 
 lower() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
 in_list() { case " $2 " in *" $1 "*) return 0 ;; esac; return 1; }
 
+# ---- server status and patch notes ----
+# Downloads a news file (written by tools/launcher_news.py on the host) and prints its text. Its last line, "sig<tab><base64>", signs every byte before it with the release key; an unsigned or changed file prints nothing. Exit code 2: the site did not answer.
+news() { # name without .txt
+  local f="$TMP/news-$1.txt" code
+  code=$(curl -L --silent --connect-timeout 10 --max-time 30 -o "$f" -w '%{http_code}' "$NEWS_URL$1.txt") || return 2
+  [ "$code" = 200 ] || return 1
+  case "$(head -n 1 "$f")" in "tofu-$1 1"*) ;; *) return 1 ;; esac
+  LC_ALL=C sed "/^sig$TAB/,\$d" "$f" > "$f.text"
+  LC_ALL=C sed -n "s/^sig$TAB//p" "$f" | tr -d '\r\n' | openssl base64 -d -A > "$f.sig" 2>/dev/null
+  printf '%s\n' "$SIGNING_KEY" > "$TMP/signing-key.pem"
+  openssl dgst -sha256 -verify "$TMP/signing-key.pem" -signature "$f.sig" "$f.text" >/dev/null 2>&1 || return 1
+  cat "$f.text"
+}
+port_open() { if [ "$(uname)" = Darwin ]; then nc -z -G 4 -w 4 "$1" "$2" >/dev/null 2>&1; else nc -z -w 4 "$1" "$2" >/dev/null 2>&1; fi; }
+clock() { if [ "$(uname)" = Darwin ]; then date -r "$1" '+%I:%M %p'; else date -d "@$1" '+%I:%M %p'; fi | sed 's/^0//'; }
+show_status() {
+  local host text reached=1 line kind reason posted until rest back
+  host=$(cat "$DATA"/*/realmlist.wtf 2>/dev/null | tr -d '\r"' | awk 'tolower($1) == "set" && tolower($2) == "realmlist" { print $3; exit }')
+  [ -n "$host" ] || host=tofutemple.zapto.org
+  say ''
+  say 'SERVER'
+  if port_open "$host" 3724 && port_open "$host" 8085; then say '  Online. Tofu Worldview is up. Have fun!'; return; fi
+  text=$(news status); [ $? = 2 ] && reached=0
+  line=$(printf '%s\n' "$text" | grep "^down$TAB" | tail -n 1)
+  IFS="$TAB" read -r kind reason posted until rest <<EOF
+$line
+EOF
+  case "$until" in ''|*[!0-9]*) until=0 ;; esac
+  if [ "$until" -gt "$(date +%s)" ]; then
+    back="It should be back by about $(clock "$until")."
+    case "$reason" in
+      update) say "  Updating, back soon. Chris is updating the server. $back No need to tell him." ;;
+      restart) say "  Restarting, back soon. Chris is restarting the server. $back No need to tell him." ;;
+      daily) say "  Daily restart, back soon. The server restarts once a day. $back" ;;
+      *) say "  Down for maintenance. Chris is working on the server. $back No need to tell him." ;;
+    esac
+  elif [ "$reached" = 0 ]; then
+    say '  No connection. Neither the server nor the update site answers. Check your internet connection.'
+  else
+    say '  Not answering. Nothing is planned, so it may have crashed. It often restarts by itself. If it is still down in 10 minutes, tell Chris.'
+  fi
+}
+# The newest patch: its first lines here, and every patch in Tofu/patch-notes.txt.
+show_notes() {
+  local text
+  text=$(news notes) || return 0
+  printf '%s\n' "$text" | grep -v '^#' | sed '1d' > "$TOFU/patch-notes.txt"
+  say ''
+  awk '
+    function flush_all(  i, n, t) {
+      for (i = 1; i <= 4; i++) { t = tag[i]; n = count[t]; if (!n) continue
+        printf "  %s (%d)\n", t, n
+        for (j = 1; j <= n && j <= most[i]; j++) { print "    - " toupper(substr(note[t, j], 1, 1)) substr(note[t, j], 2); shown++ }
+        total += n }
+      if (total > shown) printf "  %d more notes are in Tofu/patch-notes.txt, and in the Journal in game.\n", total - shown
+    }
+    BEGIN { split("Added Changed Fixed Removed", tag, " "); split("4 3 3 2", most, " ") }
+    /^- version:/ { if (seen++) exit; sub(/^- version: */, ""); sub(/^3\.3\.5 - /, ""); version = $0; next }
+    /^ *date:/ && seen { sub(/^ *date: */, ""); date = $0; next }
+    /^ *title:/ && seen { sub(/^ *title: */, ""); print "PATCH NOTES " version " (" date ")"; print $0; next }
+    /^ *- / && seen { sub(/^ *- /, ""); t = $0; sub(/:.*/, "", t); sub(/^[A-Za-z]*: */, ""); note[t, ++count[t]] = $0 }
+    END { flush_all() }
+  ' "$TOFU/patch-notes.txt"
+}
+
 start_wow() {
   [ "$LAUNCH" = 1 ] || return 0
-  if [ "$WARNINGS" -gt 0 ]; then printf 'There were warnings above. Press Return to continue. '; read -r _; fi
+  show_status
+  show_notes
+  say ''
+  [ "$WARNINGS" -gt 0 ] && say 'There were warnings above.'
   local wine=''
   for w in wine64 wine; do if command -v "$w" >/dev/null 2>&1; then wine="$w"; break; fi; done
   if [ -n "$wine" ]; then
+    printf 'Press Return to start WoW, or close this window. '
+    read -r _
     say 'Starting WoW...'
     (cd "$WOW" && nohup "$wine" Wow.exe >/dev/null 2>&1 &)
   else
@@ -94,17 +165,17 @@ skip_update() {
 older() { awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, "."); split(b, y, "."); for (i = 1; i <= 4; i++) { if (x[i] + 0 < y[i] + 0) exit 0; if (x[i] + 0 > y[i] + 0) exit 1 } exit 1 }'; }
 
 # ---- checks ----
-[ -f "$WOW/Wow.exe" ] || stop_with "Could not find Wow.exe in $WOW. Keep the Tofu folder and the Tofu WoW launchers in your WoW folder, next to Wow.exe."
-if pgrep -if '(^|[\\/ ])wow\.exe( |$)' >/dev/null 2>&1; then stop_with 'WoW is already running. Close the game, then run Tofu WoW again.'; fi
+[ -f "$WOW/Wow.exe" ] || stop_with "Could not find Wow.exe in $WOW. Keep the Tofu folder and the Tofu Worldview launchers in your WoW folder, next to Wow.exe."
+if pgrep -if '(^|[\\/ ])wow\.exe( |$)' >/dev/null 2>&1; then stop_with 'WoW is already running. Close the game, then start Tofu Worldview again.'; fi
 mkdir -p "$TMP"
 # Make the Mac launcher double-clickable from now on (zips made on Windows drop the executable bit).
-for c in "$WOW"/Tofu\ WoW*.command; do
+for c in "$WOW"/Tofu\ Wo*.command; do
   [ -f "$c" ] || continue
   chmod +x "$c" 2>/dev/null
   xattr -d com.apple.quarantine "$c" 2>/dev/null
 done
 
-say 'Tofu WoW: checking for updates...'
+say 'Tofu Worldview: checking for updates...'
 MF="$TMP/manifest.txt"
 if ! curl -L --fail --silent --show-error --retry 3 -o "$MF" "$MANIFEST_URL" || ! grep -q '^version' "$MF"; then
   say '  Could not reach the update server.'

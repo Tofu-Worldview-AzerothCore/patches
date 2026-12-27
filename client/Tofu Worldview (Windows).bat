@@ -1,6 +1,6 @@
 @echo off
-title Tofu WoW
-rem Windows players: double-click this to update Tofu Worldview and start WoW. Mac players use "Tofu WoW (Mac).command" instead.
+title Tofu Worldview
+rem Windows players: double-click this to open the Tofu Worldview launcher, which updates the game and starts it. It also makes a "Tofu Worldview" shortcut with the game's icon in this folder. Mac players use "Tofu Worldview (Mac).command" instead.
 cd /d "%~dp0"
 if not exist "%~dp0Tofu\tofu-patcher.ps1" (
   echo The Tofu folder is missing. Unzip the whole client again, or ask Chris.

@@ -1,11 +1,17 @@
-# Tofu WoW patcher for Windows. "Tofu WoW (Windows).bat" runs it with -Launch.
+# Tofu Worldview patcher for Windows. "Tofu Worldview (Windows).bat" and the "Tofu Worldview" shortcut run it with -Launch, which opens the launcher window (tofu-launcher.ps1). The window then runs this script with -Report to do the updating.
+# When the window cannot open, the same update runs in this console and WoW starts after it.
 # It reads the newest manifest.txt from this repo's latest GitHub release and makes this client match it: Tofu patches in Data, the HD patch keep list, the Tofu addon pack, and realmlist.wtf. Then it starts WoW.
+# -Report prints lines that start with @ for the window (tab-separated: @total bytes, @get name size label, @got name size, @version v, @warn text, and @result with ready, offline, skip, running, restart, or failed) and never asks for a key or starts WoW.
+# -Console skips the window. -Shortcut means that its console is minimized (the shortcut or the window started it), so without a window it goes on in a new console.
 # -Source <folder> reads manifest.txt and every file from that folder instead of GitHub (used by publish.sh on the host).
 param(
   [string]$WowDir = '',
   [string]$Source = '',
   [switch]$Launch,
-  [switch]$Restarted
+  [switch]$Restarted,
+  [switch]$Report,
+  [switch]$Console,
+  [switch]$Shortcut
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,10 +34,14 @@ $AddonFolders = Join-Path $Tofu 'addon-folders.txt'
 $AddonSha = Join-Path $Tofu 'addon-pack.txt'
 $script:Warnings = 0
 $script:Changed = $false
+if ($Report) { try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false) } catch { } }
 
 function Say($m) { Write-Host $m }
-function Warn($m) { Write-Host "  WARNING: $m" -ForegroundColor Yellow; $script:Warnings++ }
+# One line for the window: the fields joined by tabs.
+function Tell { if ($Report) { [Console]::Out.WriteLine('@' + (@($args | ForEach-Object { ([string]$_) -replace '\s+', ' ' }) -join "`t")) } }
+function Warn($m) { Write-Host "  WARNING: $m" -ForegroundColor Yellow; Tell 'warn' $m; $script:Warnings++ }
 function Stop-With($m) {
+  if ($Report) { Tell 'result' 'failed' $m; exit 1 }
   Write-Host ''
   Write-Host $m -ForegroundColor Red
   Write-Host 'If this keeps happening, send Chris a screenshot of this window.'
@@ -77,7 +87,8 @@ function Get-TofuFile([string]$name, [string]$url, [string]$dest) {
     return
   }
   if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
-    & curl.exe -L --fail --retry 3 --show-error --progress-bar -o $dest $url
+    $quiet = if ($Report) { '--silent' } else { '--progress-bar' }
+    & curl.exe -L --fail --retry 3 --show-error $quiet -o $dest $url
     if ($LASTEXITCODE -ne 0) { throw "download of $name failed (curl exit code $LASTEXITCODE)" }
   } else {
     Invoke-WebRequest -Uri $url -OutFile $dest -UseBasicParsing
@@ -85,8 +96,9 @@ function Get-TofuFile([string]$name, [string]$url, [string]$dest) {
 }
 
 # Gets a file, checks its SHA-256, and only then moves it into place, so a failed download never leaves a broken file.
-function Install-TofuFile($entry, [string]$dest) {
+function Install-TofuFile($entry, [string]$dest, [string]$label = '') {
   $tmp = Join-Path $Temp ($entry.Name + '.part')
+  if ($label) { Tell 'get' $entry.Name $entry.Size $label }
   Get-TofuFile $entry.Name $entry.Url $tmp
   $got = (Get-FileHash -LiteralPath $tmp -Algorithm SHA256).Hash.ToLower()
   if ($got -ne $entry.Sha256) {
@@ -95,6 +107,7 @@ function Install-TofuFile($entry, [string]$dest) {
   }
   if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Force }
   Move-Item -LiteralPath $tmp -Destination $dest
+  if ($label) { Tell 'got' $entry.Name $entry.Size }
 }
 
 function Read-Manifest([string]$path) {
@@ -143,32 +156,76 @@ function Test-Signature([string]$path, [string]$sigPath) {
 
 # Leaves every file as it is and starts the installed version.
 function Skip-Update([string]$why) {
+  if ($Report) { Tell 'result' 'skip' "$why Nothing was changed. If you see this again tomorrow, send Chris a screenshot of this window."; exit 0 }
   Warn "$why Nothing was changed. If you see this again tomorrow, send Chris a screenshot of this window."
   if (-not $Launch) { exit 1 }
   Start-Wow
   exit 0
 }
 
-# ---- checks ----
-if (-not (Test-Path -LiteralPath (Join-Path $WowDir 'Wow.exe'))) {
-  Stop-With "Could not find Wow.exe in $WowDir. Keep the Tofu folder and the Tofu WoW launchers in your WoW folder, next to Wow.exe."
-}
-if (Get-Process -Name 'Wow' -ErrorAction SilentlyContinue) {
-  Stop-With 'WoW is already running. Close the game, then run Tofu WoW again.'
-}
-New-Item -ItemType Directory -Force -Path $Temp | Out-Null
-if (-not $Restarted) {
-  # Files unzipped from a download carry Windows' "from the internet" mark; clear it on our own files.
-  Get-ChildItem -LiteralPath $Tofu -File | Unblock-File -ErrorAction SilentlyContinue
-  Get-ChildItem -LiteralPath $WowDir -Filter 'Tofu WoW*' -File | Unblock-File -ErrorAction SilentlyContinue
+# Opens the launcher window in a process with no console and waits until it says that it is on screen. False when it does not, so the caller goes on in the console.
+function Open-Window {
+  $script = Join-Path $Tofu 'tofu-launcher.ps1'
+  if (-not (Test-Path -LiteralPath $script)) { return $false }
+  $flag = Join-Path $Temp 'window-open.txt'
+  try {
+    if (Test-Path -LiteralPath $flag) { Remove-Item -LiteralPath $flag -Force }
+    $info = New-Object Diagnostics.ProcessStartInfo
+    $info.FileName = Join-Path $PSHOME 'powershell.exe'
+    $info.Arguments = '-NoProfile -ExecutionPolicy Bypass -STA -File "' + $script + '"'
+    if ($Restarted) { $info.Arguments += ' -Restarted' }
+    $info.WorkingDirectory = $WowDir
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $p = [Diagnostics.Process]::Start($info)
+    foreach ($i in 1..75) {
+      if (Test-Path -LiteralPath $flag) { return $true }
+      if ($p.HasExited) { return (Test-Path -LiteralPath $flag) }
+      Start-Sleep -Milliseconds 200
+    }
+    $p.Kill()
+  } catch { }
+  return $false
 }
 
-Say 'Tofu WoW: checking for updates...'
+# ---- checks ----
+if (-not (Test-Path -LiteralPath (Join-Path $WowDir 'Wow.exe'))) {
+  Stop-With "Could not find Wow.exe in $WowDir. Keep the Tofu folder and the Tofu Worldview launchers in your WoW folder, next to Wow.exe."
+}
+New-Item -ItemType Directory -Force -Path $Temp | Out-Null
+if (-not $Restarted -and -not $Report) {
+  # Files unzipped from a download carry Windows' "from the internet" mark; clear it on our own files.
+  Get-ChildItem -LiteralPath $Tofu -File | Unblock-File -ErrorAction SilentlyContinue
+  Get-ChildItem -LiteralPath $WowDir -Filter 'Tofu Wo*' -File | Unblock-File -ErrorAction SilentlyContinue
+}
+if ($Launch -and -not $Source -and -not $Console -and -not $Report) {
+  if (Open-Window) { exit 0 }
+  if ($Shortcut) {
+    # The shortcut's console is minimized, so go on in one that can be seen.
+    $a = '-NoProfile -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" -Launch -Console'
+    if ($Restarted) { $a += ' -Restarted' }
+    Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $a -WorkingDirectory $WowDir
+    exit 0
+  }
+  Say 'The launcher window could not open, so the update runs here.'
+}
+if (Get-Process -Name 'Wow' -ErrorAction SilentlyContinue) {
+  if ($Report) { Tell 'result' 'running'; exit 0 }
+  Stop-With 'WoW is already running. Close the game, then start Tofu Worldview again.'
+}
+
+Say 'Tofu Worldview: checking for updates...'
 $manifestPath = Join-Path $Temp 'manifest.txt'
 try {
   Get-TofuFile 'manifest.txt' $ManifestUrl $manifestPath
 } catch {
   Write-Host "  Could not reach the update server ($($_.Exception.Message))." -ForegroundColor Yellow
+  if ($Report) {
+    $cache = Join-Path $WowDir 'Cache'
+    if (Test-Path -LiteralPath $cache) { Remove-Item -LiteralPath $cache -Recurse -Force -ErrorAction SilentlyContinue }
+    Tell 'result' 'offline'
+    exit 0
+  }
   if ($Launch) { $cache = Join-Path $WowDir 'Cache'; if (Test-Path -LiteralPath $cache) { Remove-Item -LiteralPath $cache -Recurse -Force -ErrorAction SilentlyContinue }; Say '  Starting WoW without updating.'; $script:Warnings = 0; Start-Wow; exit 0 }
   exit 1
 }
@@ -200,18 +257,21 @@ try {
     if ((Test-Path -LiteralPath $dest) -and (Get-Sha256 $dest) -eq $s.Sha256) { continue }
     Install-TofuFile $s $dest
     Say "  updated $($s.Name)"
-    if ($s.Name -eq $Me) { $restart = $true }
+    if ($s.Name -eq $Me -or ($Report -and $s.Name -notlike '*.sh')) { $restart = $true }
   }
   Save-Hashes
+  if ($restart -and -not $Restarted -and $Report) { Tell 'result' 'restart'; exit 0 }
   if ($restart -and -not $Restarted) {
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-WowDir', $WowDir, '-Restarted')
     if ($Source) { $a += @('-Source', $Source) }
     if ($Launch) { $a += '-Launch' }
+    if ($Console) { $a += '-Console' }
     & powershell.exe @a
     exit $LASTEXITCODE
   }
 
   Say "  newest version: $($M.Version)"
+  Tell 'version' $M.Version
 
   # ---- move out every patch that is not Blizzard's, a kept HD patch, or a Tofu patch ----
   $allowed = @($Blizzard) + @($M.Keep) + @($M.Data | ForEach-Object { $_.Name.ToLower() })
@@ -241,6 +301,23 @@ try {
     }
   }
 
+  # ---- how much there is to download, for the window's bar ----
+  if ($Report) {
+    $total = [int64]0
+    foreach ($d in $M.Data) {
+      if ($d.Url -eq 'bundled') { continue }
+      $dest = Join-Path $Data $d.Name
+      if (-not (Test-Path -LiteralPath $dest) -or (Get-Sha256 $dest) -ne $d.Sha256) { $total += $d.Size }
+    }
+    if ($M.Addons) {
+      $have = ''
+      if (Test-Path -LiteralPath $AddonSha) { $have = (Get-Content -LiteralPath $AddonSha | Select-Object -First 1) }
+      $gone = @($M.Addons.Folders | Where-Object { -not (Test-Path -LiteralPath (Join-Path (Join-Path $WowDir 'Interface\AddOns') $_)) })
+      if ($have -ne $M.Addons.Sha256 -or $gone.Count -gt 0) { $total += $M.Addons.Size }
+    }
+    Tell 'total' $total
+  }
+
   # ---- Tofu patches ----
   foreach ($d in $M.Data) {
     $dest = Join-Path $Data $d.Name
@@ -252,7 +329,7 @@ try {
       continue
     }
     Say ("  downloading {0} ({1:N0} MB)" -f $d.Name, ($d.Size / 1MB))
-    Install-TofuFile $d $dest
+    Install-TofuFile $d $dest 'game patches'
     $script:Changed = $true
   }
   Save-Hashes
@@ -266,7 +343,7 @@ try {
     if ($haveSha -ne $M.Addons.Sha256 -or $missing.Count -gt 0) {
       Say ("  downloading addons ({0:N0} MB)" -f ($M.Addons.Size / 1MB))
       $zip = Join-Path $Temp $M.Addons.Name
-      Install-TofuFile $M.Addons $zip
+      Install-TofuFile $M.Addons $zip 'addons'
       New-Item -ItemType Directory -Force -Path $addonDir | Out-Null
       $old = @()
       if (Test-Path -LiteralPath $AddonFolders) { $old = @(Get-Content -LiteralPath $AddonFolders) }
@@ -466,6 +543,26 @@ try {
     Warn "Could not update Wow.exe to inspect enemy players ($($_.Exception.Message)). Everything else works."
   }
 
+  # ---- shortcut ----
+  # "Tofu Worldview" in the WoW folder, with the icon of this Wow.exe. A shortcut holds full paths, so it is written again when the folder has moved. Not on the publishing host's install (-Source).
+  if (-not $Source) {
+    try {
+      $target = Join-Path $PSHOME 'powershell.exe'
+      $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $Tofu $Me) + '" -Launch -Shortcut'
+      $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $WowDir 'Tofu Worldview.lnk'))
+      if ($link.TargetPath -ne $target -or $link.Arguments -ne $arguments) {
+        $link.TargetPath = $target
+        $link.Arguments = $arguments
+        $link.WorkingDirectory = $WowDir
+        $link.IconLocation = "$exe,0"
+        $link.Description = 'Update Tofu Worldview and play'
+        $link.WindowStyle = 7
+        $link.Save()
+        Say '  made the Tofu Worldview shortcut in the WoW folder'
+      }
+    } catch { Say "  note: could not make the Tofu Worldview shortcut ($($_.Exception.Message))." }
+  }
+
   # ---- clean up ----
   $legacy = Join-Path $WowDir 'Tofu Patches'
   if (Test-Path -LiteralPath $legacy) { Remove-Item -LiteralPath $legacy -Recurse -Force; Say '  removed the old Tofu Patches folder' }
@@ -486,6 +583,7 @@ try {
   Stop-With "Update failed: $($_.Exception.Message). Make sure WoW is closed and you are online, then try again."
 }
 
+Tell 'result' 'ready' $M.Version
 if ($script:Changed) { Say "Updated to Tofu Worldview $($M.Version)." } else { Say "Up to date ($($M.Version))." }
 Start-Wow
 exit 0
