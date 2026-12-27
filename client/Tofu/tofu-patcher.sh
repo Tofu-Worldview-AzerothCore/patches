@@ -458,6 +458,30 @@ case "$(tilt_bytes)" in
   *) say '  note: this Wow.exe is not the standard 3.3.5a build, so models in the Journal turn but do not tilt.' ;;
 esac
 
+# ---- Wow.exe flying mounts ----
+# A flying mount plays its swimming animation when it flies straight ahead, which stock mounts are made for and most retail mounts are not: they paddle in the air. Where the client picks the mount's animation (0x738AF9), it now runs 67 bytes put over a function that nothing calls (0x8C51C5) and 41 over the rest of the name check turned off above (0x6B0F96): a model under Creature\RetailLibrary that flies and does not swim plays FlyRun (234), Fly (135), or FlyWalk (233), the first one it has. Every other model, and swimming, stays as before.
+FLY_A=4998597
+FLY_B=2818966
+FLY_C=3374841
+FLY_A_STOCK='cccccccccccccccccccccc558bec8b4d0885c97505b9ff149e008b450c85c07505b8ff149e00518b4d1068a444a9006a016a0051506800001085e8bcd8eaff83c41c5d'
+FLY_A_NEW='807c24042a75358b93cc070000c1ea1583e21180fa107524f6401001741e8b502c8b7a4581cf2020202081ff726574618bba500100000f8495bddeff89d9e9e824e5ff'
+FLY_B_STOCK='8b0d9cdec5006a006a016a016a016a015051e8e30e130083c41c83c0575dc3cccccccccccccccccccc'
+FLY_B_NEW='beea87e90089f025ff0000000f84594221005057e8514e170085c07505c1ee08ebe3960fb6c0c20800'
+fly_bytes() { od -An -v -tx1 -j "$FLY_A" -N 67 "$EXE" 2>/dev/null | tr -d ' \n'; printf ' '; od -An -v -tx1 -j "$FLY_B" -N 41 "$EXE" 2>/dev/null | tr -d ' \n'; printf ' '; od -An -v -tx1 -j "$FLY_C" -N 5 "$EXE" 2>/dev/null | tr -d ' \n'; printf ' %s' "$(name_bytes)"; }
+case "$(fly_bytes)" in
+  "$FLY_A_NEW $FLY_B_NEW e8c7c61800 b857000000c3") ;;
+  "$FLY_A_STOCK $FLY_B_STOCK e8f2ebfdff b857000000c3"|"$FLY_A_NEW $FLY_B_STOCK e8f2ebfdff b857000000c3"|"$FLY_A_NEW $FLY_B_NEW e8f2ebfdff b857000000c3")
+    # The new code first, then the call to it.
+    if { [ -f "$TOFU/Wow.exe.original" ] || cp -p "$EXE" "$TOFU/Wow.exe.original"; } && printf '\200\174\044\004\052\165\065\213\223\314\007\000\000\301\352\025\203\342\021\200\372\020\165\044\366\100\020\001\164\036\213\120\054\213\172\105\201\317\040\040\040\040\201\377\162\145\164\141\213\272\120\001\000\000\017\204\225\275\336\377\211\331\351\350\044\345\377' | dd of="$EXE" bs=1 seek="$FLY_A" conv=notrunc 2>/dev/null && printf '\276\352\207\351\000\211\360\045\377\000\000\000\017\204\131\102\041\000\120\127\350\121\116\027\000\205\300\165\005\301\356\010\353\343\226\017\266\300\302\010\000' | dd of="$EXE" bs=1 seek="$FLY_B" conv=notrunc 2>/dev/null && printf '\350\307\306\030\000' | dd of="$EXE" bs=1 seek="$FLY_C" conv=notrunc 2>/dev/null && [ "$(fly_bytes)" = "$FLY_A_NEW $FLY_B_NEW e8c7c61800 b857000000c3" ]; then
+      say '  let retail flying mounts fly instead of swim in the air (Wow.exe updated; the original is in Tofu/Wow.exe.original)'
+      CHANGED=1
+    else
+      warn 'Could not update Wow.exe for flying mounts. Everything else works.'
+    fi
+    ;;
+  *) say '  note: this Wow.exe is not the standard 3.3.5a build, so some flying mounts swim in the air.' ;;
+esac
+
 # ---- the login screen ----
 # The stock client closes with "Your login interface files are corrupt" when a login screen file is changed. The first part takes the "signature is valid" branch for those files only; the checks of the in-game interface and of addons stay on.
 # Data/patch-login.mpq (which WoW does not read under that name) goes to Data/enUS as patch-enUS-T.MPQ only when Wow.exe is patched, and the copy is taken away when it is not. patch-enUS-U.MPQ is the private file with the signup link from the client zip; it is never touched here.

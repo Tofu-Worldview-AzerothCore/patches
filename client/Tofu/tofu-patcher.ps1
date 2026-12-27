@@ -601,6 +601,42 @@ try {
     Warn "Could not update Wow.exe to tilt models ($($_.Exception.Message)). Everything else works."
   }
 
+  # ---- Wow.exe flying mounts ----
+  # A flying mount plays its swimming animation when it flies straight ahead, which stock mounts are made for and most retail mounts are not: they paddle in the air. Where the client picks the mount's animation (0x738AF9), it now runs 67 bytes put over a function that nothing calls (0x8C51C5) and 41 over the rest of the name check turned off above (0x6B0F96): a model under Creature\RetailLibrary that flies and does not swim plays FlyRun (234), Fly (135), or FlyWalk (233), the first one it has. Every other model, and swimming, stays as before.
+  $flyAt = @(0x4C45C5, 0x2B0396, 0x337EF9)
+  $flyStock = @('CCCCCCCCCCCCCCCCCCCCCC558BEC8B4D0885C97505B9FF149E008B450C85C07505B8FF149E00518B4D1068A444A9006A016A0051506800001085E8BCD8EAFF83C41C5D', '8B0D9CDEC5006A006A016A016A016A015051E8E30E130083C41C83C0575DC3CCCCCCCCCCCCCCCCCCCC', 'E8F2EBFDFF')
+  $flyPatched = @('807C24042A75358B93CC070000C1EA1583E21180FA107524F6401001741E8B502C8B7A4581CF2020202081FF726574618BBA500100000F8495BDDEFF89D9E9E824E5FF', 'BEEA87E90089F025FF0000000F84594221005057E8514E170085C07505C1EE08EBE3960FB6C0C20800', 'E8C7C61800')
+  try {
+    $bytes = [IO.File]::ReadAllBytes($exe)
+    $now = @('', '', '')
+    foreach ($i in 0, 1, 2) { $n = $flyStock[$i].Length / 2; if ($bytes.Length -ge $flyAt[$i] + $n) { $now[$i] = [BitConverter]::ToString($bytes, $flyAt[$i], $n).Replace('-', '') } }
+    $nameDone = $bytes.Length -ge $nameOff + 6 -and [BitConverter]::ToString($bytes, $nameOff, 6).Replace('-', '') -eq 'B857000000C3'
+    $known = $nameDone -and ($now[0] -eq $flyStock[0] -or $now[0] -eq $flyPatched[0]) -and ($now[1] -eq $flyStock[1] -or $now[1] -eq $flyPatched[1]) -and $now[2] -eq $flyStock[2]
+    $ver = (Get-Item -LiteralPath $exe).VersionInfo
+    if ($now[0] -eq $flyPatched[0] -and $now[1] -eq $flyPatched[1] -and $now[2] -eq $flyPatched[2]) {
+      # already patched
+    } elseif (-not $known -or ($ver.FileMajorPart -eq 3 -and $ver.FilePrivatePart -ne 12340)) {
+      Say '  note: this Wow.exe is not the standard 3.3.5a build, so some flying mounts swim in the air.'
+    } else {
+      $orig = Join-Path $Tofu 'Wow.exe.original'
+      if (-not (Test-Path -LiteralPath $orig)) { Copy-Item -LiteralPath $exe -Destination $orig }
+      $fs = [IO.File]::Open($exe, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::None)
+      try {
+        # The new code first, then the call to it.
+        foreach ($i in 0, 1, 2) {
+          $new = [byte[]]@(for ($k = 0; $k -lt $flyPatched[$i].Length; $k += 2) { [Convert]::ToByte($flyPatched[$i].Substring($k, 2), 16) })
+          $fs.Position = $flyAt[$i]; $fs.Write($new, 0, $new.Length)
+        }
+      } finally { $fs.Close() }
+      $check = [IO.File]::ReadAllBytes($exe)
+      foreach ($i in 0, 1, 2) { if ([BitConverter]::ToString($check, $flyAt[$i], $flyPatched[$i].Length / 2).Replace('-', '') -ne $flyPatched[$i]) { throw 'the new bytes did not stick' } }
+      Say '  let retail flying mounts fly instead of swim in the air (Wow.exe updated; the original is in Tofu\Wow.exe.original)'
+      $script:Changed = $true
+    }
+  } catch {
+    Warn "Could not update Wow.exe for flying mounts ($($_.Exception.Message)). Everything else works."
+  }
+
   # ---- the login screen ----
   # The stock client closes with "Your login interface files are corrupt" when a login screen file is changed. The first part takes the "signature is valid" branch for those files only; the checks of the in-game interface and of addons stay on.
   # Data\patch-login.mpq (which WoW does not read under that name) goes to Data\enUS as patch-enUS-T.MPQ only when Wow.exe is patched, and the copy is taken away when it is not. patch-enUS-U.MPQ is the private file with the signup link from the client zip; it is never touched here.
