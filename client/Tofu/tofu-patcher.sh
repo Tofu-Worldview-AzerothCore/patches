@@ -459,28 +459,30 @@ case "$(tilt_bytes)" in
 esac
 
 # ---- Wow.exe flying mounts ----
-# A flying mount plays its swimming animation when it flies straight ahead, which stock mounts are made for and most retail mounts are not: they paddle in the air. Where the client picks the mount's animation (0x738AF9), it now runs 67 bytes put over a function that nothing calls (0x8C51C5) and 41 over the rest of the name check turned off above (0x6B0F96): a model under Creature\RetailLibrary that flies and does not swim plays FlyRun (234), Fly (135), or FlyWalk (233), the first one it has. Every other model, and swimming, stays as before.
-FLY_A=4998597
-FLY_B=2818966
-FLY_C=3374841
-FLY_A_STOCK='cccccccccccccccccccccc558bec8b4d0885c97505b9ff149e008b450c85c07505b8ff149e00518b4d1068a444a9006a016a0051506800001085e8bcd8eaff83c41c5d'
-FLY_A_NEW='807c24042a75358b93cc070000c1ea1583e21180fa107524f6401001741e8b502c8b7a4581cf2020202081ff726574618bba500100000f8495bddeff89d9e9e824e5ff'
-FLY_B_STOCK='8b0d9cdec5006a006a016a016a016a015051e8e30e130083c41c83c0575dc3cccccccccccccccccccc'
-FLY_B_NEW='beea87e90089f025ff0000000f84594221005057e8514e170085c07505c1ee08ebe3960fb6c0c20800'
-fly_bytes() { od -An -v -tx1 -j "$FLY_A" -N 67 "$EXE" 2>/dev/null | tr -d ' \n'; printf ' '; od -An -v -tx1 -j "$FLY_B" -N 41 "$EXE" 2>/dev/null | tr -d ' \n'; printf ' '; od -An -v -tx1 -j "$FLY_C" -N 5 "$EXE" 2>/dev/null | tr -d ' \n'; printf ' %s' "$(name_bytes)"; }
-case "$(fly_bytes)" in
-  "$FLY_A_NEW $FLY_B_NEW e8c7c61800 b857000000c3") ;;
-  "$FLY_A_STOCK $FLY_B_STOCK e8f2ebfdff b857000000c3"|"$FLY_A_NEW $FLY_B_STOCK e8f2ebfdff b857000000c3"|"$FLY_A_NEW $FLY_B_NEW e8f2ebfdff b857000000c3")
-    # The new code first, then the call to it.
-    if { [ -f "$TOFU/Wow.exe.original" ] || cp -p "$EXE" "$TOFU/Wow.exe.original"; } && printf '\200\174\044\004\052\165\065\213\223\314\007\000\000\301\352\025\203\342\021\200\372\020\165\044\366\100\020\001\164\036\213\120\054\213\172\105\201\317\040\040\040\040\201\377\162\145\164\141\213\272\120\001\000\000\017\204\225\275\336\377\211\331\351\350\044\345\377' | dd of="$EXE" bs=1 seek="$FLY_A" conv=notrunc 2>/dev/null && printf '\276\352\207\351\000\211\360\045\377\000\000\000\017\204\131\102\041\000\120\127\350\121\116\027\000\205\300\165\005\301\356\010\353\343\226\017\266\300\302\010\000' | dd of="$EXE" bs=1 seek="$FLY_B" conv=notrunc 2>/dev/null && printf '\350\307\306\030\000' | dd of="$EXE" bs=1 seek="$FLY_C" conv=notrunc 2>/dev/null && [ "$(fly_bytes)" = "$FLY_A_NEW $FLY_B_NEW e8c7c61800 b857000000c3" ]; then
-      say '  let retail flying mounts fly instead of swim in the air (Wow.exe updated; the original is in Tofu/Wow.exe.original)'
-      CHANGED=1
-    else
-      warn 'Could not update Wow.exe for flying mounts. Everything else works.'
-    fi
-    ;;
-  *) say '  note: this Wow.exe is not the standard 3.3.5a build, so some flying mounts swim in the air.' ;;
-esac
+# A flying mount plays its swimming animations while it is in the air (hovering, flying ahead or back, and strafing), which stock mounts are made for and most retail mounts are not: they paddle. Where the client picks the mount's animation (0x738AF9), it now runs 67 bytes put over a function that nothing calls (0x8C51C5) and 42 over the rest of the name check turned off above (0x6B0F96). A model under Creature\RetailLibrary that flies and does not swim plays the first animation it has of a list (the 40 bytes at 0xAB5700, in the empty end of the read-only data): FlyStand (229) to hover; FlyRun (234), Fly (135), or FlyWalk (233) to fly ahead and back; FlyRunLeft (322) and FlyRunRight (321), or FlyRun, to strafe. Every other model, and swimming, stays as before. The version of 2026-12-27, which only had flying ahead, is brought up to date.
+FLY_STOCK='00000000000000000000000000000000000000000000000000000000000000000000000000000000 8b0d9cdec5006a006a016a016a016a015051e8e30e130083c41c83c0575dc3cccccccccccccccccccccc cccccccccccccccccccccc558bec8b4d0885c97505b9ff149e008b450c85c07505b8ff149e00518b4d1068a444a9006a016a0051506800001085e8bcd8eaff83c41c5d e8f2ebfdff'
+FLY_OLD='00000000000000000000000000000000000000000000000000000000000000000000000000000000 beea87e90089f025ff0000000f84594221005057e8514e170085c07505c1ee08ebe3960fb6c0c20800cc 807c24042a75358b93cc070000c1ea1583e21180fa107524f6401001741e8b502c8b7a4581cf2020202081ff726574618bba500100000f8495bddeff89d9e9e824e5ff e8c7c61800'
+FLY_NEW='e500000000000000ea008700e90000004201ea00000000004101ea0000000000ea008700e9000000 8d34f50057ab000fb70685c00f845b4221005057e8514e170089d985c0750583c602ebe30fb706c20800 8b74240483ee2983fe0477328b93cc070000c1ea167227f6c2087422f6401001741c8b502c8b42450d202020203d726574618bba500100000f8493bddeffe9e824e5ff e8c7c61800'
+fly_bytes() { for r in 7028480:40 2818966:42 4998597:67 3374841:5; do od -An -v -tx1 -j "${r%:*}" -N "${r#*:}" "$EXE" 2>/dev/null | tr -d ' \n'; printf ' '; done; }
+FLY_KNOWN=0
+[ "$(name_bytes)" = b857000000c3 ] && FLY_KNOWN=1
+i=0
+for r in $(fly_bytes); do
+  i=$((i + 1))
+  case " $(echo "$FLY_STOCK" | cut -d ' ' -f $i) $(echo "$FLY_OLD" | cut -d ' ' -f $i) $(echo "$FLY_NEW" | cut -d ' ' -f $i) " in *" $r "*) ;; *) FLY_KNOWN=0 ;; esac
+done
+[ "$i" = 4 ] || FLY_KNOWN=0
+if [ "$FLY_KNOWN" != 1 ]; then
+  say '  note: this Wow.exe is not the standard 3.3.5a build, so some flying mounts swim in the air.'
+elif [ "$(fly_bytes)" != "$FLY_NEW " ]; then
+  # The new code first, then the call to it.
+  if { [ -f "$TOFU/Wow.exe.original" ] || cp -p "$EXE" "$TOFU/Wow.exe.original"; } && printf '\345\000\000\000\000\000\000\000\352\000\207\000\351\000\000\000\102\001\352\000\000\000\000\000\101\001\352\000\000\000\000\000\352\000\207\000\351\000\000\000' | dd of="$EXE" bs=1 seek=7028480 conv=notrunc 2>/dev/null && printf '\215\064\365\000\127\253\000\017\267\006\205\300\017\204\133\102\041\000\120\127\350\121\116\027\000\211\331\205\300\165\005\203\306\002\353\343\017\267\006\302\010\000' | dd of="$EXE" bs=1 seek=2818966 conv=notrunc 2>/dev/null && printf '\213\164\044\004\203\356\051\203\376\004\167\062\213\223\314\007\000\000\301\352\026\162\047\366\302\010\164\042\366\100\020\001\164\034\213\120\054\213\102\105\015\040\040\040\040\075\162\145\164\141\213\272\120\001\000\000\017\204\223\275\336\377\351\350\044\345\377' | dd of="$EXE" bs=1 seek=4998597 conv=notrunc 2>/dev/null && printf '\350\307\306\030\000' | dd of="$EXE" bs=1 seek=3374841 conv=notrunc 2>/dev/null && [ "$(fly_bytes)" = "$FLY_NEW " ]; then
+    say '  let retail flying mounts hover, fly, and strafe instead of swim in the air (Wow.exe updated; the original is in Tofu/Wow.exe.original)'
+    CHANGED=1
+  else
+    warn 'Could not update Wow.exe for flying mounts. Everything else works.'
+  fi
+fi
 
 # ---- the login screen ----
 # The stock client closes with "Your login interface files are corrupt" when a login screen file is changed. The first part takes the "signature is valid" branch for those files only; the checks of the in-game interface and of addons stay on.
@@ -502,23 +504,24 @@ case "$(login_bytes)" in
   *) say '  note: this Wow.exe is not the standard 3.3.5a build, so it keeps the original login screen.' ;;
 esac
 # ---- Wow.exe running mounts ----
-# A mount's run plays at the rider's speed divided by the speed the model gives for it times its display scale, so mounts drawn small move their legs several times too fast. Where the client takes the model's speed (0x7388F3), a mount under Creature\RetailLibrary in a fast run (Sprint, asked for above 11 yards a second) now counts with at least 11.7 yards a second (the number at 0x8C5208), which is 1.56 times the normal pace at +100% on this server. The code (0x4DA7F1 and 0x4D0EA1) lies in what the login screen change above skips and in filler between two functions, so it needs that change. Stock mounts and slow ones run as before.
+# A mount's run plays at the rider's speed divided by the speed the model gives for it times its display scale, so mounts drawn small move their legs several times too fast. Where the client takes the model's speed (0x7388F3), a mount under Creature\RetailLibrary in a fast run (Sprint, asked for above 11 yards a second) now counts with at least 9.03 yards a second (the number at 0x8C5208), a stock horse's, so its legs move at a stock horse's pace. The code (0x4DA7F1 and 0x4D0EA1) lies in what the login screen change above skips and in filler between two functions, so it needs that change. Stock mounts and slow ones run as before. The version of 2026-12-27 counted with 11.7, which looked like gliding, and is brought up to date.
 RUN_STOCK='e9ed93b4 cccccccccccccccccccccccccc 6804439f006a018d4de851eb1868e4429f006a018d55e852eb0b68c4429f006a018d45e850e8451bfaff83c40c d9859cfeffff'
-RUN_NEW='33333b41 d90508528c00dbf1dac1ddd9c3 d9859cfeffff89f03c8f75378b838c09000085c0742d8b402c8b40450d202020203d726574610f848466ffffc3 e8f91edaff90'
+RUN_OLD='33333b41 d90508528c00dbf1dac1ddd9c3 d9859cfeffff89f03c8f75378b838c09000085c0742d8b402c8b40450d202020203d726574610f848466ffffc3 e8f91edaff90'
+RUN_NEW='e17a1041 d90508528c00dbf1dac1ddd9c3 d9859cfeffff89f03c8f75378b838c09000085c0742d8b402c8b40450d202020203d726574610f848466ffffc3 e8f91edaff90'
 run_bytes() { for r in 4998664:4 852641:13 891889:45 3374323:6; do od -An -v -tx1 -j "${r%:*}" -N "${r#*:}" "$EXE" 2>/dev/null | tr -d ' \n'; printf ' '; done; }
 RUN_KNOWN=$LOGIN_READY
 i=0
 for r in $(run_bytes); do
   i=$((i + 1))
-  [ "$r" = "$(echo "$RUN_STOCK" | cut -d ' ' -f $i)" ] || [ "$r" = "$(echo "$RUN_NEW" | cut -d ' ' -f $i)" ] || RUN_KNOWN=0
+  case " $(echo "$RUN_STOCK" | cut -d ' ' -f $i) $(echo "$RUN_OLD" | cut -d ' ' -f $i) $(echo "$RUN_NEW" | cut -d ' ' -f $i) " in *" $r "*) ;; *) RUN_KNOWN=0 ;; esac
 done
 [ "$i" = 4 ] || RUN_KNOWN=0
 if [ "$RUN_KNOWN" != 1 ]; then
   say '  note: this Wow.exe is not the standard 3.3.5a build, so some mounts run with very fast legs.'
 elif [ "$(run_bytes)" != "$RUN_NEW " ]; then
   # The new code first, then the call to it.
-  if { [ -f "$TOFU/Wow.exe.original" ] || cp -p "$EXE" "$TOFU/Wow.exe.original"; } && printf '\063\063\073\101' | dd of="$EXE" bs=1 seek=4998664 conv=notrunc 2>/dev/null && printf '\331\005\010\122\214\000\333\361\332\301\335\331\303' | dd of="$EXE" bs=1 seek=852641 conv=notrunc 2>/dev/null && printf '\331\205\234\376\377\377\211\360\074\217\165\067\213\203\214\011\000\000\205\300\164\055\213\100\054\213\100\105\015\040\040\040\040\075\162\145\164\141\017\204\204\146\377\377\303' | dd of="$EXE" bs=1 seek=891889 conv=notrunc 2>/dev/null && printf '\350\371\036\332\377\220' | dd of="$EXE" bs=1 seek=3374323 conv=notrunc 2>/dev/null && [ "$(run_bytes)" = "$RUN_NEW " ]; then
-    say '  let retail mounts run at a calm pace (Wow.exe updated; the original is in Tofu/Wow.exe.original)'
+  if { [ -f "$TOFU/Wow.exe.original" ] || cp -p "$EXE" "$TOFU/Wow.exe.original"; } && printf '\341\172\020\101' | dd of="$EXE" bs=1 seek=4998664 conv=notrunc 2>/dev/null && printf '\331\005\010\122\214\000\333\361\332\301\335\331\303' | dd of="$EXE" bs=1 seek=852641 conv=notrunc 2>/dev/null && printf '\331\205\234\376\377\377\211\360\074\217\165\067\213\203\214\011\000\000\205\300\164\055\213\100\054\213\100\105\015\040\040\040\040\075\162\145\164\141\017\204\204\146\377\377\303' | dd of="$EXE" bs=1 seek=891889 conv=notrunc 2>/dev/null && printf '\350\371\036\332\377\220' | dd of="$EXE" bs=1 seek=3374323 conv=notrunc 2>/dev/null && [ "$(run_bytes)" = "$RUN_NEW " ]; then
+    say '  let retail mounts run at a stock horse'\''s pace (Wow.exe updated; the original is in Tofu/Wow.exe.original)'
     CHANGED=1
   else
     warn 'Could not update Wow.exe for running mounts. Everything else works.'

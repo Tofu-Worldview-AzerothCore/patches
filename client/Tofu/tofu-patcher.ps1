@@ -602,35 +602,37 @@ try {
   }
 
   # ---- Wow.exe flying mounts ----
-  # A flying mount plays its swimming animation when it flies straight ahead, which stock mounts are made for and most retail mounts are not: they paddle in the air. Where the client picks the mount's animation (0x738AF9), it now runs 67 bytes put over a function that nothing calls (0x8C51C5) and 41 over the rest of the name check turned off above (0x6B0F96): a model under Creature\RetailLibrary that flies and does not swim plays FlyRun (234), Fly (135), or FlyWalk (233), the first one it has. Every other model, and swimming, stays as before.
-  $flyAt = @(0x4C45C5, 0x2B0396, 0x337EF9)
-  $flyStock = @('CCCCCCCCCCCCCCCCCCCCCC558BEC8B4D0885C97505B9FF149E008B450C85C07505B8FF149E00518B4D1068A444A9006A016A0051506800001085E8BCD8EAFF83C41C5D', '8B0D9CDEC5006A006A016A016A016A015051E8E30E130083C41C83C0575DC3CCCCCCCCCCCCCCCCCCCC', 'E8F2EBFDFF')
-  $flyPatched = @('807C24042A75358B93CC070000C1EA1583E21180FA107524F6401001741E8B502C8B7A4581CF2020202081FF726574618BBA500100000F8495BDDEFF89D9E9E824E5FF', 'BEEA87E90089F025FF0000000F84594221005057E8514E170085C07505C1EE08EBE3960FB6C0C20800', 'E8C7C61800')
+  # A flying mount plays its swimming animations while it is in the air (hovering, flying ahead or back, and strafing), which stock mounts are made for and most retail mounts are not: they paddle. Where the client picks the mount's animation (0x738AF9), it now runs 67 bytes put over a function that nothing calls (0x8C51C5) and 42 over the rest of the name check turned off above (0x6B0F96). A model under Creature\RetailLibrary that flies and does not swim plays the first animation it has of a list (the 40 bytes at 0xAB5700, in the empty end of the read-only data): FlyStand (229) to hover; FlyRun (234), Fly (135), or FlyWalk (233) to fly ahead and back; FlyRunLeft (322) and FlyRunRight (321), or FlyRun, to strafe. Every other model, and swimming, stays as before. The version of 2026-12-27, which only had flying ahead, is brought up to date.
+  $flyAt = @(0x6B3F00, 0x2B0396, 0x4C45C5, 0x337EF9)
+  $flyStock = @('00000000000000000000000000000000000000000000000000000000000000000000000000000000', '8B0D9CDEC5006A006A016A016A016A015051E8E30E130083C41C83C0575DC3CCCCCCCCCCCCCCCCCCCCCC', 'CCCCCCCCCCCCCCCCCCCCCC558BEC8B4D0885C97505B9FF149E008B450C85C07505B8FF149E00518B4D1068A444A9006A016A0051506800001085E8BCD8EAFF83C41C5D', 'E8F2EBFDFF')
+  $flyOld = @('00000000000000000000000000000000000000000000000000000000000000000000000000000000', 'BEEA87E90089F025FF0000000F84594221005057E8514E170085C07505C1EE08EBE3960FB6C0C20800CC', '807C24042A75358B93CC070000C1EA1583E21180FA107524F6401001741E8B502C8B7A4581CF2020202081FF726574618BBA500100000F8495BDDEFF89D9E9E824E5FF', 'E8C7C61800')
+  $flyPatched = @('E500000000000000EA008700E90000004201EA00000000004101EA0000000000EA008700E9000000', '8D34F50057AB000FB70685C00F845B4221005057E8514E170089D985C0750583C602EBE30FB706C20800', '8B74240483EE2983FE0477328B93CC070000C1EA167227F6C2087422F6401001741C8B502C8B42450D202020203D726574618BBA500100000F8493BDDEFFE9E824E5FF', 'E8C7C61800')
   try {
     $bytes = [IO.File]::ReadAllBytes($exe)
-    $now = @('', '', '')
-    foreach ($i in 0, 1, 2) { $n = $flyStock[$i].Length / 2; if ($bytes.Length -ge $flyAt[$i] + $n) { $now[$i] = [BitConverter]::ToString($bytes, $flyAt[$i], $n).Replace('-', '') } }
-    $nameDone = $bytes.Length -ge $nameOff + 6 -and [BitConverter]::ToString($bytes, $nameOff, 6).Replace('-', '') -eq 'B857000000C3'
-    $known = $nameDone -and ($now[0] -eq $flyStock[0] -or $now[0] -eq $flyPatched[0]) -and ($now[1] -eq $flyStock[1] -or $now[1] -eq $flyPatched[1]) -and $now[2] -eq $flyStock[2]
-    $ver = (Get-Item -LiteralPath $exe).VersionInfo
-    if ($now[0] -eq $flyPatched[0] -and $now[1] -eq $flyPatched[1] -and $now[2] -eq $flyPatched[2]) {
-      # already patched
-    } elseif (-not $known -or ($ver.FileMajorPart -eq 3 -and $ver.FilePrivatePart -ne 12340)) {
+    $known = $bytes.Length -ge $nameOff + 6 -and [BitConverter]::ToString($bytes, $nameOff, 6).Replace('-', '') -eq 'B857000000C3'
+    $left = 0
+    foreach ($i in 0, 1, 2, 3) {
+      $n = $flyStock[$i].Length / 2
+      $now = ''
+      if ($bytes.Length -ge $flyAt[$i] + $n) { $now = [BitConverter]::ToString($bytes, $flyAt[$i], $n).Replace('-', '') }
+      if ($now -ne $flyPatched[$i]) { $left++; if ($now -ne $flyStock[$i] -and $now -ne $flyOld[$i]) { $known = $false } }
+    }
+    if (-not $known) {
       Say '  note: this Wow.exe is not the standard 3.3.5a build, so some flying mounts swim in the air.'
-    } else {
+    } elseif ($left -gt 0) {
       $orig = Join-Path $Tofu 'Wow.exe.original'
       if (-not (Test-Path -LiteralPath $orig)) { Copy-Item -LiteralPath $exe -Destination $orig }
       $fs = [IO.File]::Open($exe, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::None)
       try {
         # The new code first, then the call to it.
-        foreach ($i in 0, 1, 2) {
+        foreach ($i in 0, 1, 2, 3) {
           $new = [byte[]]@(for ($k = 0; $k -lt $flyPatched[$i].Length; $k += 2) { [Convert]::ToByte($flyPatched[$i].Substring($k, 2), 16) })
           $fs.Position = $flyAt[$i]; $fs.Write($new, 0, $new.Length)
         }
       } finally { $fs.Close() }
       $check = [IO.File]::ReadAllBytes($exe)
-      foreach ($i in 0, 1, 2) { if ([BitConverter]::ToString($check, $flyAt[$i], $flyPatched[$i].Length / 2).Replace('-', '') -ne $flyPatched[$i]) { throw 'the new bytes did not stick' } }
-      Say '  let retail flying mounts fly instead of swim in the air (Wow.exe updated; the original is in Tofu\Wow.exe.original)'
+      foreach ($i in 0, 1, 2, 3) { if ([BitConverter]::ToString($check, $flyAt[$i], $flyPatched[$i].Length / 2).Replace('-', '') -ne $flyPatched[$i]) { throw 'the new bytes did not stick' } }
+      Say '  let retail flying mounts hover, fly, and strafe instead of swim in the air (Wow.exe updated; the original is in Tofu\Wow.exe.original)'
       $script:Changed = $true
     }
   } catch {
@@ -667,10 +669,11 @@ try {
     Warn "Could not update Wow.exe for the Tofu login screen ($($_.Exception.Message)). Everything else works."
   }
   # ---- Wow.exe running mounts ----
-  # A mount's run plays at the rider's speed divided by the speed the model gives for it times its display scale, so mounts drawn small move their legs several times too fast. Where the client takes the model's speed (0x7388F3), a mount under Creature\RetailLibrary in a fast run (Sprint, asked for above 11 yards a second) now counts with at least 11.7 yards a second (the number at 0x8C5208), which is 1.56 times the normal pace at +100% on this server. The code (0x4DA7F1 and 0x4D0EA1) lies in what the login screen change above skips and in filler between two functions, so it needs that change. Stock mounts and slow ones run as before.
+  # A mount's run plays at the rider's speed divided by the speed the model gives for it times its display scale, so mounts drawn small move their legs several times too fast. Where the client takes the model's speed (0x7388F3), a mount under Creature\RetailLibrary in a fast run (Sprint, asked for above 11 yards a second) now counts with at least 9.03 yards a second (the number at 0x8C5208), a stock horse's, so its legs move at a stock horse's pace. The code (0x4DA7F1 and 0x4D0EA1) lies in what the login screen change above skips and in filler between two functions, so it needs that change. Stock mounts and slow ones run as before. The version of 2026-12-27 counted with 11.7, which looked like gliding, and is brought up to date.
   $runAt = @(0x4C4608, 0xD02A1, 0xD9BF1, 0x337CF3)
   $runStock = @('E9ED93B4', 'CCCCCCCCCCCCCCCCCCCCCCCCCC', '6804439F006A018D4DE851EB1868E4429F006A018D55E852EB0B68C4429F006A018D45E850E8451BFAFF83C40C', 'D9859CFEFFFF')
-  $runPatched = @('33333B41', 'D90508528C00DBF1DAC1DDD9C3', 'D9859CFEFFFF89F03C8F75378B838C09000085C0742D8B402C8B40450D202020203D726574610F848466FFFFC3', 'E8F91EDAFF90')
+  $runOld = @('33333B41', 'D90508528C00DBF1DAC1DDD9C3', 'D9859CFEFFFF89F03C8F75378B838C09000085C0742D8B402C8B40450D202020203D726574610F848466FFFFC3', 'E8F91EDAFF90')
+  $runPatched = @('E17A1041', 'D90508528C00DBF1DAC1DDD9C3', 'D9859CFEFFFF89F03C8F75378B838C09000085C0742D8B402C8B40450D202020203D726574610F848466FFFFC3', 'E8F91EDAFF90')
   try {
     $bytes = [IO.File]::ReadAllBytes($exe)
     $known = $loginReady
@@ -679,7 +682,7 @@ try {
       $n = $runStock[$i].Length / 2
       $now = ''
       if ($bytes.Length -ge $runAt[$i] + $n) { $now = [BitConverter]::ToString($bytes, $runAt[$i], $n).Replace('-', '') }
-      if ($now -eq $runStock[$i]) { $left++ } elseif ($now -ne $runPatched[$i]) { $known = $false }
+      if ($now -ne $runPatched[$i]) { $left++; if ($now -ne $runStock[$i] -and $now -ne $runOld[$i]) { $known = $false } }
     }
     if (-not $known) {
       Say '  note: this Wow.exe is not the standard 3.3.5a build, so some mounts run with very fast legs.'
@@ -696,7 +699,7 @@ try {
       } finally { $fs.Close() }
       $check = [IO.File]::ReadAllBytes($exe)
       foreach ($i in 0, 1, 2, 3) { if ([BitConverter]::ToString($check, $runAt[$i], $runPatched[$i].Length / 2).Replace('-', '') -ne $runPatched[$i]) { throw 'the new bytes did not stick' } }
-      Say '  let retail mounts run at a calm pace (Wow.exe updated; the original is in Tofu\Wow.exe.original)'
+      Say '  let retail mounts run at a stock horse''s pace (Wow.exe updated; the original is in Tofu\Wow.exe.original)'
       $script:Changed = $true
     }
   } catch {
