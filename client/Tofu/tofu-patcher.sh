@@ -501,6 +501,30 @@ case "$(login_bytes)" in
     ;;
   *) say '  note: this Wow.exe is not the standard 3.3.5a build, so it keeps the original login screen.' ;;
 esac
+# ---- Wow.exe running mounts ----
+# A mount's run plays at the rider's speed divided by the speed the model gives for it times its display scale, so mounts drawn small move their legs several times too fast. Where the client takes the model's speed (0x7388F3), a mount under Creature\RetailLibrary in a fast run (Sprint, asked for above 11 yards a second) now counts with at least 11.7 yards a second (the number at 0x8C5208), which is 1.56 times the normal pace at +100% on this server. The code (0x4DA7F1 and 0x4D0EA1) lies in what the login screen change above skips and in filler between two functions, so it needs that change. Stock mounts and slow ones run as before.
+RUN_STOCK='e9ed93b4 cccccccccccccccccccccccccc 6804439f006a018d4de851eb1868e4429f006a018d55e852eb0b68c4429f006a018d45e850e8451bfaff83c40c d9859cfeffff'
+RUN_NEW='33333b41 d90508528c00dbf1dac1ddd9c3 d9859cfeffff89f03c8f75378b838c09000085c0742d8b402c8b40450d202020203d726574610f848466ffffc3 e8f91edaff90'
+run_bytes() { for r in 4998664:4 852641:13 891889:45 3374323:6; do od -An -v -tx1 -j "${r%:*}" -N "${r#*:}" "$EXE" 2>/dev/null | tr -d ' \n'; printf ' '; done; }
+RUN_KNOWN=$LOGIN_READY
+i=0
+for r in $(run_bytes); do
+  i=$((i + 1))
+  [ "$r" = "$(echo "$RUN_STOCK" | cut -d ' ' -f $i)" ] || [ "$r" = "$(echo "$RUN_NEW" | cut -d ' ' -f $i)" ] || RUN_KNOWN=0
+done
+[ "$i" = 4 ] || RUN_KNOWN=0
+if [ "$RUN_KNOWN" != 1 ]; then
+  say '  note: this Wow.exe is not the standard 3.3.5a build, so some mounts run with very fast legs.'
+elif [ "$(run_bytes)" != "$RUN_NEW " ]; then
+  # The new code first, then the call to it.
+  if { [ -f "$TOFU/Wow.exe.original" ] || cp -p "$EXE" "$TOFU/Wow.exe.original"; } && printf '\063\063\073\101' | dd of="$EXE" bs=1 seek=4998664 conv=notrunc 2>/dev/null && printf '\331\005\010\122\214\000\333\361\332\301\335\331\303' | dd of="$EXE" bs=1 seek=852641 conv=notrunc 2>/dev/null && printf '\331\205\234\376\377\377\211\360\074\217\165\067\213\203\214\011\000\000\205\300\164\055\213\100\054\213\100\105\015\040\040\040\040\075\162\145\164\141\017\204\204\146\377\377\303' | dd of="$EXE" bs=1 seek=891889 conv=notrunc 2>/dev/null && printf '\350\371\036\332\377\220' | dd of="$EXE" bs=1 seek=3374323 conv=notrunc 2>/dev/null && [ "$(run_bytes)" = "$RUN_NEW " ]; then
+    say '  let retail mounts run at a calm pace (Wow.exe updated; the original is in Tofu/Wow.exe.original)'
+    CHANGED=1
+  else
+    warn 'Could not update Wow.exe for running mounts. Everything else works.'
+  fi
+fi
+
 LOGIN_TO="$DATA/enUS/patch-enUS-T.MPQ"
 NOTES_TO="$DATA/enUS/patch-enUS-V.MPQ"
 LOGIN_SHA=$(grep "^data${TAB}patch-login.mpq$TAB" "$MF.clean" | cut -f 3)

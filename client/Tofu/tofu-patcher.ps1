@@ -666,6 +666,43 @@ try {
   } catch {
     Warn "Could not update Wow.exe for the Tofu login screen ($($_.Exception.Message)). Everything else works."
   }
+  # ---- Wow.exe running mounts ----
+  # A mount's run plays at the rider's speed divided by the speed the model gives for it times its display scale, so mounts drawn small move their legs several times too fast. Where the client takes the model's speed (0x7388F3), a mount under Creature\RetailLibrary in a fast run (Sprint, asked for above 11 yards a second) now counts with at least 11.7 yards a second (the number at 0x8C5208), which is 1.56 times the normal pace at +100% on this server. The code (0x4DA7F1 and 0x4D0EA1) lies in what the login screen change above skips and in filler between two functions, so it needs that change. Stock mounts and slow ones run as before.
+  $runAt = @(0x4C4608, 0xD02A1, 0xD9BF1, 0x337CF3)
+  $runStock = @('E9ED93B4', 'CCCCCCCCCCCCCCCCCCCCCCCCCC', '6804439F006A018D4DE851EB1868E4429F006A018D55E852EB0B68C4429F006A018D45E850E8451BFAFF83C40C', 'D9859CFEFFFF')
+  $runPatched = @('33333B41', 'D90508528C00DBF1DAC1DDD9C3', 'D9859CFEFFFF89F03C8F75378B838C09000085C0742D8B402C8B40450D202020203D726574610F848466FFFFC3', 'E8F91EDAFF90')
+  try {
+    $bytes = [IO.File]::ReadAllBytes($exe)
+    $known = $loginReady
+    $left = 0
+    foreach ($i in 0, 1, 2, 3) {
+      $n = $runStock[$i].Length / 2
+      $now = ''
+      if ($bytes.Length -ge $runAt[$i] + $n) { $now = [BitConverter]::ToString($bytes, $runAt[$i], $n).Replace('-', '') }
+      if ($now -eq $runStock[$i]) { $left++ } elseif ($now -ne $runPatched[$i]) { $known = $false }
+    }
+    if (-not $known) {
+      Say '  note: this Wow.exe is not the standard 3.3.5a build, so some mounts run with very fast legs.'
+    } elseif ($left -gt 0) {
+      $orig = Join-Path $Tofu 'Wow.exe.original'
+      if (-not (Test-Path -LiteralPath $orig)) { Copy-Item -LiteralPath $exe -Destination $orig }
+      $fs = [IO.File]::Open($exe, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::None)
+      try {
+        # The new code first, then the call to it.
+        foreach ($i in 0, 1, 2, 3) {
+          $new = [byte[]]@(for ($k = 0; $k -lt $runPatched[$i].Length; $k += 2) { [Convert]::ToByte($runPatched[$i].Substring($k, 2), 16) })
+          $fs.Position = $runAt[$i]; $fs.Write($new, 0, $new.Length)
+        }
+      } finally { $fs.Close() }
+      $check = [IO.File]::ReadAllBytes($exe)
+      foreach ($i in 0, 1, 2, 3) { if ([BitConverter]::ToString($check, $runAt[$i], $runPatched[$i].Length / 2).Replace('-', '') -ne $runPatched[$i]) { throw 'the new bytes did not stick' } }
+      Say '  let retail mounts run at a calm pace (Wow.exe updated; the original is in Tofu\Wow.exe.original)'
+      $script:Changed = $true
+    }
+  } catch {
+    Warn "Could not update Wow.exe for running mounts ($($_.Exception.Message)). Everything else works."
+  }
+
   $locale = Join-Path $Data 'enUS'
   $loginTo = Join-Path $locale 'patch-enUS-T.MPQ'
   $notesTo = Join-Path $locale 'patch-enUS-V.MPQ'
