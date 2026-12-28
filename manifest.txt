@@ -1,5 +1,5 @@
 # Tofu WoW manifest, written by publish.sh. Tab-separated. Lines: version, realmlist, keep, standard, retired, then script: name sha1 size url sha256, and data/addons: name sha256 size url [addon folders separated by |]. manifest.sig signs this file.
-version	2026.12.28.2
+version	2026.12.28.3
 realmlist	tofutemple.zapto.org
 keep	patch-h.mpq	patch-s.mpq
 standard	Patch-H.MPQ
