@@ -164,6 +164,24 @@ skip_update() {
 }
 older() { awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, "."); split(b, y, "."); for (i = 1; i <= 4; i++) { if (x[i] + 0 < y[i] + 0) exit 0; if (x[i] + 0 > y[i] + 0) exit 1 } exit 1 }'; }
 
+# CharSections.dbc with every hairstyle open at character creation comes twice: patch-e.mpq fits the game's own characters, and patch-hair-hd.mpq (which WoW does not read under that name) fits Patch-H's. A player may delete Patch-H, and its table without its textures breaks hair, so the second one is active, as patch-i.mpq, only beside Patch-H.
+sync_hair_table() {
+  local from="$DATA/patch-hair-hd.mpq" to="$DATA/patch-i.mpq" e hd=0
+  for e in "$DATA"/*; do [ "$(lower "$(basename "$e")")" = patch-h.mpq ] && hd=1; done
+  if [ "$hd" = 1 ] && [ -f "$from" ]; then
+    if [ -f "$to" ] && [ "$(sha256_of "$to")" = "$(sha256_of "$from")" ]; then return; fi
+    if cp "$from" "$to.part" && mv -f "$to.part" "$to"; then
+      say '  added the hairstyles for the HD characters'
+      CHANGED=1
+    else
+      warn 'Could not set the hairstyles for the HD characters. Some hair may look wrong.'
+    fi
+  elif [ -f "$to" ]; then
+    rm -f "$to" && say '  removed the hairstyles for the HD characters (Patch-H is not installed)'
+    CHANGED=1
+  fi
+}
+
 # ---- checks ----
 [ -f "$WOW/Wow.exe" ] || stop_with "Could not find Wow.exe in $WOW. Keep the Tofu folder and the Tofu Worldview launchers in your WoW folder, next to Wow.exe."
 if pgrep -if '(^|[\\/ ])wow\.exe( |$)' >/dev/null 2>&1; then stop_with 'WoW is already running. Close the game, then start Tofu Worldview again.'; fi
@@ -179,6 +197,7 @@ say 'Tofu Worldview: checking for updates...'
 MF="$TMP/manifest.txt"
 if ! curl -L --fail --silent --show-error --retry 3 -o "$MF" "$MANIFEST_URL" || ! grep -q '^version' "$MF"; then
   say '  Could not reach the update server.'
+  sync_hair_table
   if [ "$LAUNCH" = 1 ]; then rm -rf "$WOW/Cache"; say '  Starting without updating.'; WARNINGS=0; start_wow; exit 0; fi
   exit 1
 fi
@@ -221,7 +240,7 @@ shopt -s nullglob
 for f in "$DATA"/[Pp][Aa][Tt][Cc][Hh]-*.[Mm][Pp][Qq]; do
   n=$(basename "$f")
   ln=$(lower "$n")
-  if in_list "$ln" "$BLIZZARD $KEEP $DATA_NAMES"; then continue; fi
+  if in_list "$ln" "$BLIZZARD patch-i.mpq $KEEP $DATA_NAMES"; then continue; fi
   mkdir -p "$DATA/Removed Patches"
   target="$DATA/Removed Patches/$n"
   [ -e "$target" ] && target="$DATA/Removed Patches/${n%.*}.$(date +%Y%m%d%H%M%S).${n##*.}"
@@ -257,6 +276,9 @@ while IFS="$TAB" read -r kind name sha size url rest <&3; do
   if [ "$dest" != "$DATA/$name" ] && [ -f "$dest" ] && ! [ "$dest" -ef "$DATA/$name" ]; then rm -f "$dest"; fi
   CHANGED=1
 done 3< "$MF.clean"
+
+# ---- HD hairstyle table: only with Patch-H ----
+sync_hair_table
 
 # ---- Tofu addon pack: replaces only the folders Tofu manages ----
 ADDONS=$(grep "^addons$TAB" "$MF.clean" | head -n 1)

@@ -189,6 +189,28 @@ function Open-Window {
   return $false
 }
 
+# CharSections.dbc with every hairstyle open at character creation comes twice: patch-e.mpq fits the game's own characters, and patch-hair-hd.mpq fits Patch-H's. A player may delete Patch-H, and its table without its textures breaks hair, so the second one is active only beside Patch-H.
+function Sync-HairTable {
+  $from = Join-Path $Data 'patch-hair-hd.mpq'
+  $to = Join-Path $Data 'patch-i.mpq'
+  try {
+    if ((Test-Path -LiteralPath (Join-Path $Data 'Patch-H.MPQ')) -and (Test-Path -LiteralPath $from)) {
+      if (-not (Test-Path -LiteralPath $to) -or (Get-Sha256 $to) -ne (Get-Sha256 $from)) {
+        Copy-Item -LiteralPath $from -Destination "$to.part" -Force
+        Move-Item -LiteralPath "$to.part" -Destination $to -Force
+        Say '  added the hairstyles for the HD characters'
+        $script:Changed = $true
+      }
+    } elseif (Test-Path -LiteralPath $to) {
+      Remove-Item -LiteralPath $to -Force
+      Say '  removed the hairstyles for the HD characters (Patch-H is not installed)'
+      $script:Changed = $true
+    }
+  } catch {
+    Warn "Could not set the hairstyles for the HD characters ($($_.Exception.Message)). Some hair may look wrong."
+  }
+}
+
 # ---- checks ----
 if (-not (Test-Path -LiteralPath (Join-Path $WowDir 'Wow.exe'))) {
   Stop-With "Could not find Wow.exe in $WowDir. Keep the Tofu folder and the Tofu Worldview launchers in your WoW folder, next to Wow.exe."
@@ -221,6 +243,7 @@ try {
   Get-TofuFile 'manifest.txt' $ManifestUrl $manifestPath
 } catch {
   Write-Host "  Could not reach the update server ($($_.Exception.Message))." -ForegroundColor Yellow
+  Sync-HairTable
   if ($Report) {
     $cache = Join-Path $WowDir 'Cache'
     if (Test-Path -LiteralPath $cache) { Remove-Item -LiteralPath $cache -Recurse -Force -ErrorAction SilentlyContinue }
@@ -275,7 +298,7 @@ try {
   Tell 'version' $M.Version
 
   # ---- move out every patch that is not Blizzard's, a kept HD patch, or a Tofu patch ----
-  $allowed = @($Blizzard) + @($M.Keep) + @($M.Data | ForEach-Object { $_.Name.ToLower() })
+  $allowed = @($Blizzard) + @('patch-i.mpq') + @($M.Keep) + @($M.Data | ForEach-Object { $_.Name.ToLower() })
   $moved = Join-Path $Data 'Removed Patches'
   foreach ($f in Get-ChildItem -LiteralPath $Data -Filter 'patch-*.mpq' -File) {
     if ($allowed -contains $f.Name.ToLower()) { continue }
@@ -333,6 +356,10 @@ try {
     Install-TofuFile $d $dest 'game patches'
     $script:Changed = $true
   }
+  Save-Hashes
+
+  # ---- HD hairstyle table: patch-hair-hd.mpq (which WoW does not read under that name) as patch-i.mpq, after Patch-H, only with Patch-H ----
+  Sync-HairTable
   Save-Hashes
 
   # ---- Tofu addon pack: replaces only the folders Tofu manages ----
