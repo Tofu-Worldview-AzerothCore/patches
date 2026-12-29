@@ -702,6 +702,33 @@ try {
     Warn "Could not update Wow.exe for the flying skills ($($_.Exception.Message)). Everything else works."
   }
 
+  # ---- Wow.exe names of riders ----
+  # The client writes a name larger on a unit over 4 yards tall, and it measures a rider by the rider's own height times the scale of the mount, so a mount whose model is small and drawn large (Malevolent Drone, 3.5) gives a huge name. The function that works out the size of a name (0x7E5420, 176 bytes with its filler) now divides the mount's scale (unit + 0x990) out again while the unit is mounted (unit + 0x98C). Tall creatures keep their large names.
+  $riderAt = 0x3E4820
+  $riderStock = '558BEC83EC18568B75088B46088B4808C1E903F6C10174098BCEE89126F3FFEB648B8EB400000085C974486A006A00E8ACFA030085C0743B8B8EB40000006A12E86B1F040085C0742A8BB6B4000000576A128D55F4528BCEE8B3BE04008D78088D45E8508BCEE805D3CFFFD907D860085FEB12D986AC000000D88E98000000D80D503AA300D9052C8D9E005ED8D9DFE0F6C4057A10D80DE48C9E00D80D181BA4008BE55DC3DDD8D9E88BE55DC3CCCCCC'
+  $riderPatched = '5589E583EC18568B75088B4608F6400808741889F1E89626F3FF83BE8C09000000746CD8B690090000EB648B8EB400000085C974486A006A00E8A2FA030085C0743B8B8EB40000006A12E8611F040085C0742A8BB6B4000000576A128D55F45289F1E8A9BE04008D78088D45E85089F1E8FBD2CFFFD907D860085FEB12D986AC000000D88E98000000D80D503AA300D9052C8D9E005ED8D9DFE0F6C4057A08D80DDC41A900EB04DDD8D9E889EC5DC3CC'
+  try {
+    $bytes = [IO.File]::ReadAllBytes($exe)
+    $n = $riderStock.Length / 2
+    $now = ''
+    if ($bytes.Length -ge $riderAt + $n) { $now = [BitConverter]::ToString($bytes, $riderAt, $n).Replace('-', '') }
+    if ($now -ne $riderStock -and $now -ne $riderPatched) {
+      Say '  note: this Wow.exe is not the standard 3.3.5a build, so names stay large on some mounts.'
+    } elseif ($now -eq $riderStock) {
+      $orig = Join-Path $Tofu 'Wow.exe.original'
+      if (-not (Test-Path -LiteralPath $orig)) { Copy-Item -LiteralPath $exe -Destination $orig }
+      $new = [byte[]]@(for ($k = 0; $k -lt $riderPatched.Length; $k += 2) { [Convert]::ToByte($riderPatched.Substring($k, 2), 16) })
+      $fs = [IO.File]::Open($exe, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::None)
+      try { $fs.Position = $riderAt; $fs.Write($new, 0, $new.Length) } finally { $fs.Close() }
+      $check = [IO.File]::ReadAllBytes($exe)
+      if ([BitConverter]::ToString($check, $riderAt, $n).Replace('-', '') -ne $riderPatched) { throw 'the new bytes did not stick' }
+      Say '  let names keep their size on every mount (Wow.exe updated; the original is in Tofu\Wow.exe.original)'
+      $script:Changed = $true
+    }
+  } catch {
+    Warn "Could not update Wow.exe for the names of riders ($($_.Exception.Message)). Everything else works."
+  }
+
   # ---- the login screen ----
   # The stock client closes with "Your login interface files are corrupt" when a login screen file is changed. The first part takes the "signature is valid" branch for those files only; the checks of the in-game interface and of addons stay on.
   # Data\patch-login.mpq (which WoW does not read under that name) goes to Data\enUS as patch-enUS-T.MPQ only when Wow.exe is patched, and the copy is taken away when it is not. patch-enUS-U.MPQ is the private file with the signup link from the client zip; it is never touched here.

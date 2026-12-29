@@ -529,6 +529,22 @@ elif [ "$(skill_bytes)" != "$SKILL_NEW " ]; then
   fi
 fi
 
+# ---- Wow.exe names of riders ----
+# The client writes a name larger on a unit over 4 yards tall, and it measures a rider by the rider's own height times the scale of the mount, so a mount whose model is small and drawn large (Malevolent Drone, 3.5) gives a huge name. The function that works out the size of a name (0x7E5420, 176 bytes with its filler) now divides the mount's scale (unit + 0x990) out again while the unit is mounted (unit + 0x98C). Tall creatures keep their large names.
+RIDER_STOCK='558bec83ec18568b75088b46088b4808c1e903f6c10174098bcee89126f3ffeb648b8eb400000085c974486a006a00e8acfa030085c0743b8b8eb40000006a12e86b1f040085c0742a8bb6b4000000576a128d55f4528bcee8b3be04008d78088d45e8508bcee805d3cfffd907d860085feb12d986ac000000d88e98000000d80d503aa300d9052c8d9e005ed8d9dfe0f6c4057a10d80de48c9e00d80d181ba4008be55dc3ddd8d9e88be55dc3cccccc'
+RIDER_NEW='5589e583ec18568b75088b4608f6400808741889f1e89626f3ff83be8c09000000746cd8b690090000eb648b8eb400000085c974486a006a00e8a2fa030085c0743b8b8eb40000006a12e8611f040085c0742a8bb6b4000000576a128d55f45289f1e8a9be04008d78088d45e85089f1e8fbd2cfffd907d860085feb12d986ac000000d88e98000000d80d503aa300d9052c8d9e005ed8d9dfe0f6c4057a08d80ddc41a900eb04ddd8d9e889ec5dc3cc'
+rider_bytes() { od -An -v -tx1 -j 4081696 -N 176 "$EXE" 2>/dev/null | tr -d ' \n'; }
+if [ "$(rider_bytes)" != "$RIDER_STOCK" ] && [ "$(rider_bytes)" != "$RIDER_NEW" ]; then
+  say '  note: this Wow.exe is not the standard 3.3.5a build, so names stay large on some mounts.'
+elif [ "$(rider_bytes)" = "$RIDER_STOCK" ]; then
+  if { [ -f "$TOFU/Wow.exe.original" ] || cp -p "$EXE" "$TOFU/Wow.exe.original"; } && printf '\125\211\345\203\354\030\126\213\165\010\213\106\010\366\100\010\010\164\030\211\361\350\226\046\363\377\203\276\214\011\000\000\000\164\154\330\266\220\011\000\000\353\144\213\216\264\000\000\000\205\311\164\110\152\000\152\000\350\242\372\003\000\205\300\164\073\213\216\264\000\000\000\152\022\350\141\037\004\000\205\300\164\052\213\266\264\000\000\000\127\152\022\215\125\364\122\211\361\350\251\276\004\000\215\170\010\215\105\350\120\211\361\350\373\322\317\377\331\007\330\140\010\137\353\022\331\206\254\000\000\000\330\216\230\000\000\000\330\015\120\072\243\000\331\005\054\215\236\000\136\330\331\337\340\366\304\005\172\010\330\015\334\101\251\000\353\004\335\330\331\350\211\354\135\303\314' | dd of="$EXE" bs=1 seek=4081696 conv=notrunc 2>/dev/null && [ "$(rider_bytes)" = "$RIDER_NEW" ]; then
+    say '  let names keep their size on every mount (Wow.exe updated; the original is in Tofu/Wow.exe.original)'
+    CHANGED=1
+  else
+    warn 'Could not update Wow.exe for the names of riders. Everything else works.'
+  fi
+fi
+
 # ---- the login screen ----
 # The stock client closes with "Your login interface files are corrupt" when a login screen file is changed. The first part takes the "signature is valid" branch for those files only; the checks of the in-game interface and of addons stay on.
 # Data/patch-login.mpq (which WoW does not read under that name) goes to Data/enUS as patch-enUS-T.MPQ only when Wow.exe is patched, and the copy is taken away when it is not. patch-enUS-U.MPQ is the private file with the signup link from the client zip; it is never touched here.
