@@ -506,6 +506,29 @@ elif [ "$(fly_bytes)" != "$FLY_NEW " ]; then
   fi
 fi
 
+# ---- Wow.exe flying skills ----
+# The stock client refuses a flying mount or flight form in Northrend by itself when Cold Weather Flying is missing, so the server never gets to say which skill it is, and it knows no such rule for the old world. The check of a cast (0x73A40D) now asks only whether the area allows flying and leaves the skill to the server, which names it (module mod-fly-in-old-world, texts in Tofu UI). The check itself (0x7261B0, 78 bytes) also asks for Homeland Flying (900100) in Eastern Kingdoms and Kalimdor, so gray buttons and [flyable] macros are right there too.
+SKILL_STOCK='558bec568bf1e81540dfff84c0750732c05e5dc204008b46088b4808c1e904f6c1017423807d0800741d813d8c08bd003b020000751168b5d30000e8c063e1ff83c40484c074c8b0015e5dc20400 f6d02401'
+SKILL_NEW='568bf1e81840dfff84c074378b4608f6400810742c807c2408007425a18c08bd003d3b020000740c83f80177146804bc0d00eb0568b5d30000e8c263e1ff59eb02b0015ec20400cccccccccccccc 32c09090'
+skill_bytes() { for r in 3298736:78 3381261:4; do od -An -v -tx1 -j "${r%:*}" -N "${r#*:}" "$EXE" 2>/dev/null | tr -d ' \n'; printf ' '; done; }
+SKILL_KNOWN=1
+i=0
+for r in $(skill_bytes); do
+  i=$((i + 1))
+  case " $(echo "$SKILL_STOCK" | cut -d ' ' -f $i) $(echo "$SKILL_NEW" | cut -d ' ' -f $i) " in *" $r "*) ;; *) SKILL_KNOWN=0 ;; esac
+done
+[ "$i" = 2 ] || SKILL_KNOWN=0
+if [ "$SKILL_KNOWN" != 1 ]; then
+  say '  note: this Wow.exe is not the standard 3.3.5a build, so it does not say which flying skill is missing.'
+elif [ "$(skill_bytes)" != "$SKILL_NEW " ]; then
+  if { [ -f "$TOFU/Wow.exe.original" ] || cp -p "$EXE" "$TOFU/Wow.exe.original"; } && printf '\126\213\361\350\030\100\337\377\204\300\164\067\213\106\010\366\100\010\020\164\054\200\174\044\010\000\164\045\241\214\010\275\000\075\073\002\000\000\164\014\203\370\001\167\024\150\004\274\015\000\353\005\150\265\323\000\000\350\302\143\341\377\131\353\002\260\001\136\302\004\000\314\314\314\314\314\314\314' | dd of="$EXE" bs=1 seek=3298736 conv=notrunc 2>/dev/null && printf '\062\300\220\220' | dd of="$EXE" bs=1 seek=3381261 conv=notrunc 2>/dev/null && [ "$(skill_bytes)" = "$SKILL_NEW " ]; then
+    say '  let the server name the flying skill you miss (Wow.exe updated; the original is in Tofu/Wow.exe.original)'
+    CHANGED=1
+  else
+    warn 'Could not update Wow.exe for the flying skills. Everything else works.'
+  fi
+fi
+
 # ---- the login screen ----
 # The stock client closes with "Your login interface files are corrupt" when a login screen file is changed. The first part takes the "signature is valid" branch for those files only; the checks of the in-game interface and of addons stay on.
 # Data/patch-login.mpq (which WoW does not read under that name) goes to Data/enUS as patch-enUS-T.MPQ only when Wow.exe is patched, and the copy is taken away when it is not. patch-enUS-U.MPQ is the private file with the signup link from the client zip; it is never touched here.

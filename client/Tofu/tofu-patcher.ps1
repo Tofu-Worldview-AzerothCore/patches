@@ -666,6 +666,42 @@ try {
     Warn "Could not update Wow.exe for flying mounts ($($_.Exception.Message)). Everything else works."
   }
 
+  # ---- Wow.exe flying skills ----
+  # The stock client refuses a flying mount or flight form in Northrend by itself when Cold Weather Flying is missing, so the server never gets to say which skill it is, and it knows no such rule for the old world. The check of a cast (0x73A40D) now asks only whether the area allows flying and leaves the skill to the server, which names it (module mod-fly-in-old-world, texts in Tofu UI). The check itself (0x7261B0, 78 bytes) also asks for Homeland Flying (900100) in Eastern Kingdoms and Kalimdor, so gray buttons and [flyable] macros are right there too.
+  $skillAt = @(0x3255B0, 0x33980D)
+  $skillStock = @('558BEC568BF1E81540DFFF84C0750732C05E5DC204008B46088B4808C1E904F6C1017423807D0800741D813D8C08BD003B020000751168B5D30000E8C063E1FF83C40484C074C8B0015E5DC20400', 'F6D02401')
+  $skillPatched = @('568BF1E81840DFFF84C074378B4608F6400810742C807C2408007425A18C08BD003D3B020000740C83F80177146804BC0D00EB0568B5D30000E8C263E1FF59EB02B0015EC20400CCCCCCCCCCCCCC', '32C09090')
+  try {
+    $bytes = [IO.File]::ReadAllBytes($exe)
+    $known = $true
+    $left = 0
+    foreach ($i in 0, 1) {
+      $n = $skillStock[$i].Length / 2
+      $now = ''
+      if ($bytes.Length -ge $skillAt[$i] + $n) { $now = [BitConverter]::ToString($bytes, $skillAt[$i], $n).Replace('-', '') }
+      if ($now -ne $skillPatched[$i]) { $left++; if ($now -ne $skillStock[$i]) { $known = $false } }
+    }
+    if (-not $known) {
+      Say '  note: this Wow.exe is not the standard 3.3.5a build, so it does not say which flying skill is missing.'
+    } elseif ($left -gt 0) {
+      $orig = Join-Path $Tofu 'Wow.exe.original'
+      if (-not (Test-Path -LiteralPath $orig)) { Copy-Item -LiteralPath $exe -Destination $orig }
+      $fs = [IO.File]::Open($exe, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::None)
+      try {
+        foreach ($i in 0, 1) {
+          $new = [byte[]]@(for ($k = 0; $k -lt $skillPatched[$i].Length; $k += 2) { [Convert]::ToByte($skillPatched[$i].Substring($k, 2), 16) })
+          $fs.Position = $skillAt[$i]; $fs.Write($new, 0, $new.Length)
+        }
+      } finally { $fs.Close() }
+      $check = [IO.File]::ReadAllBytes($exe)
+      foreach ($i in 0, 1) { if ([BitConverter]::ToString($check, $skillAt[$i], $skillPatched[$i].Length / 2).Replace('-', '') -ne $skillPatched[$i]) { throw 'the new bytes did not stick' } }
+      Say '  let the server name the flying skill you miss (Wow.exe updated; the original is in Tofu\Wow.exe.original)'
+      $script:Changed = $true
+    }
+  } catch {
+    Warn "Could not update Wow.exe for the flying skills ($($_.Exception.Message)). Everything else works."
+  }
+
   # ---- the login screen ----
   # The stock client closes with "Your login interface files are corrupt" when a login screen file is changed. The first part takes the "signature is valid" branch for those files only; the checks of the in-game interface and of addons stay on.
   # Data\patch-login.mpq (which WoW does not read under that name) goes to Data\enUS as patch-enUS-T.MPQ only when Wow.exe is patched, and the copy is taken away when it is not. patch-enUS-U.MPQ is the private file with the signup link from the client zip; it is never touched here.
