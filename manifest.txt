@@ -1,5 +1,5 @@
 # Tofu WoW manifest, written by publish.sh. Tab-separated. Lines: version, realmlist, keep, standard, retired, then script: name sha1 size url sha256, and data/addons: name sha256 size url [addon folders separated by |]. manifest.sig signs this file.
-version	2026.12.30.1
+version	2026.12.30.2
 realmlist	tofutemple.zapto.org
 keep	patch-h.mpq	patch-s.mpq
 standard	Patch-H.MPQ
@@ -16,4 +16,4 @@ data	patch-login.mpq	3f632b836a21b575cbff972cecf09198298f50ac31a2d0f9431d2a4fcf5
 data	patch-p.mpq	1676deb85ace74711c2556577807d71b72fb62f3c8d6843695dca5976a385120	360744933	https://github.com/Tofu-Worldview-AzerothCore/patches/releases/download/v2026.12.30.1/patch-p.mpq
 data	patch-z.mpq	a40d4667ff442608c0bffc02bc263811b52d35396e224f51e5ef021091ad789c	86274959	https://github.com/Tofu-Worldview-AzerothCore/patches/releases/download/v2026.12.30.1/patch-z.mpq
 data	patch-m.mpq	a19f2ad4e40220530bbda47689bd265dfcd2b29842e784fe3545f66117efb800	2816745080	bundled
-addons	TofuWorldview-AddOns.zip	9cd4d07dab48064a21ab57430fb1a0b1d607bd1f3e728ce44735783ed6cd265b	33169925	https://github.com/Tofu-Worldview-AzerothCore/patches/releases/download/v2026.12.30.1/TofuWorldview-AddOns.zip	Journal|TofuBot|TofuMail|TofuQuestShelf|TofuSort|TofuUI|TofuWealth
+addons	TofuWorldview-AddOns.zip	68d8871dd0bb1ba14f116bf0ca3fe9e77e6ecab17f9466440e0ae880cd4d7886	33174782	https://github.com/Tofu-Worldview-AzerothCore/patches/releases/download/v2026.12.30.2/TofuWorldview-AddOns.zip	Journal|TofuBot|TofuMail|TofuQuestShelf|TofuSort|TofuUI|TofuWealth
