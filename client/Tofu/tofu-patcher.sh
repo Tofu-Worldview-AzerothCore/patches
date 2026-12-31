@@ -480,6 +480,24 @@ case "$(tilt_bytes)" in
   *) say '  note: this Wow.exe is not the standard 3.3.5a build, so models in the Journal turn but do not tilt.' ;;
 esac
 
+# ---- Wow.exe guild vault from a menu ----
+# The game opens the guild bank only for a guild vault that the player right-clicks; no server message does it. The handler of SMSG_GAMEOBJECT_CUSTOM_ANIM (0x70BECC to 0x70BEEF, with its padding) ignores animations above 3. Now animation 4 runs what a right-click on that object's guild vault runs (0x6D23C0), so mod-tofu-exchange can open the window from Tilly Vaultwick's menu. Every other animation is handled as before.
+VAULT_AT=3191500
+VAULT_NEW='74128b4dfc83f904770a740d518bc8e800ffffff33c040c9c38d45f450e8d264fcffebf0'
+vault_bytes() { od -An -v -tx1 -j "$VAULT_AT" -N 36 "$EXE" 2>/dev/null | tr -d ' \n'; }
+case "$(vault_bytes)" in
+  "$VAULT_NEW") ;;
+  74108b4dfc83f9047308518bc8e802ffffffb8010000008be55dc3cccccccccccccccccc)
+    if { [ -f "$TOFU/Wow.exe.original" ] || cp -p "$EXE" "$TOFU/Wow.exe.original"; } && printf '\164\022\213\115\374\203\371\004\167\012\164\015\121\213\310\350\000\377\377\377\063\300\100\311\303\215\105\364\120\350\322\144\374\377\353\360' | dd of="$EXE" bs=1 seek="$VAULT_AT" conv=notrunc 2>/dev/null && [ "$(vault_bytes)" = "$VAULT_NEW" ]; then
+      say '  let a menu open the guild bank (Wow.exe updated; the original is in Tofu/Wow.exe.original)'
+      CHANGED=1
+    else
+      warn 'Could not update Wow.exe to open the guild bank from a menu. Everything else works.'
+    fi
+    ;;
+  *) say '  note: this Wow.exe is not the standard 3.3.5a build, so a guild vault called from a menu has to be clicked.' ;;
+esac
+
 # ---- Wow.exe flying mounts ----
 # A flying mount plays its swimming animations while it is in the air (hovering, flying ahead or back, and strafing), which stock mounts are made for and most retail mounts are not: they paddle. Where the client picks the mount's animation (0x738AF9), it now runs 67 bytes put over a function that nothing calls (0x8C51C5) and 42 over the rest of the name check turned off above (0x6B0F96). A model under Creature\RetailLibrary that flies and does not swim plays the first animation it has of a list (the 40 bytes at 0xAB5700, in the empty end of the read-only data): FlyStand (229) to hover; FlyRun (234), Fly (135), or FlyWalk (233) to fly ahead and back; FlyRunLeft (322) and FlyRunRight (321), or FlyRun, to strafe. Every other model, and swimming, stays as before. The version of 2026-12-27, which only had flying ahead, is brought up to date.
 FLY_STOCK='00000000000000000000000000000000000000000000000000000000000000000000000000000000 8b0d9cdec5006a006a016a016a016a015051e8e30e130083c41c83c0575dc3cccccccccccccccccccccc cccccccccccccccccccccc558bec8b4d0885c97505b9ff149e008b450c85c07505b8ff149e00518b4d1068a444a9006a016a0051506800001085e8bcd8eaff83c41c5d e8f2ebfdff'

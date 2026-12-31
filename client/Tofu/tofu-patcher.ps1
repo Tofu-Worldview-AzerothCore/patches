@@ -628,6 +628,35 @@ try {
     Warn "Could not update Wow.exe to tilt models ($($_.Exception.Message)). Everything else works."
   }
 
+  # ---- Wow.exe guild vault from a menu ----
+  # The game opens the guild bank only for a guild vault that the player right-clicks; no server message does it. The handler of SMSG_GAMEOBJECT_CUSTOM_ANIM (0x70BECC to 0x70BEEF, with its padding) ignores animations above 3. Now animation 4 runs what a right-click on that object's guild vault runs (0x6D23C0), so mod-tofu-exchange can open the window from Tilly Vaultwick's menu. Every other animation is handled as before.
+  $vaultAt = 0x30B2CC
+  $vaultStock = '74108B4DFC83F9047308518BC8E802FFFFFFB8010000008BE55DC3CCCCCCCCCCCCCCCCCC'
+  $vaultPatched = '74128B4DFC83F904770A740D518BC8E800FFFFFF33C040C9C38D45F450E8D264FCFFEBF0'
+  try {
+    $bytes = [IO.File]::ReadAllBytes($exe)
+    $now = ''
+    if ($bytes.Length -ge $vaultAt + 36) { $now = [BitConverter]::ToString($bytes, $vaultAt, 36).Replace('-', '') }
+    $ver = (Get-Item -LiteralPath $exe).VersionInfo
+    if ($now -eq $vaultPatched) {
+      # already patched
+    } elseif ($now -ne $vaultStock -or ($ver.FileMajorPart -eq 3 -and $ver.FilePrivatePart -ne 12340)) {
+      Say '  note: this Wow.exe is not the standard 3.3.5a build, so a guild vault called from a menu has to be clicked.'
+    } else {
+      $orig = Join-Path $Tofu 'Wow.exe.original'
+      if (-not (Test-Path -LiteralPath $orig)) { Copy-Item -LiteralPath $exe -Destination $orig }
+      $new = [byte[]]@(for ($k = 0; $k -lt $vaultPatched.Length; $k += 2) { [Convert]::ToByte($vaultPatched.Substring($k, 2), 16) })
+      $fs = [IO.File]::Open($exe, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::None)
+      try { $fs.Position = $vaultAt; $fs.Write($new, 0, $new.Length) } finally { $fs.Close() }
+      $check = [IO.File]::ReadAllBytes($exe)
+      if ([BitConverter]::ToString($check, $vaultAt, 36).Replace('-', '') -ne $vaultPatched) { throw 'the new bytes did not stick' }
+      Say '  let a menu open the guild bank (Wow.exe updated; the original is in Tofu\Wow.exe.original)'
+      $script:Changed = $true
+    }
+  } catch {
+    Warn "Could not update Wow.exe to open the guild bank from a menu ($($_.Exception.Message)). Everything else works."
+  }
+
   # ---- Wow.exe flying mounts ----
   # A flying mount plays its swimming animations while it is in the air (hovering, flying ahead or back, and strafing), which stock mounts are made for and most retail mounts are not: they paddle. Where the client picks the mount's animation (0x738AF9), it now runs 67 bytes put over a function that nothing calls (0x8C51C5) and 42 over the rest of the name check turned off above (0x6B0F96). A model under Creature\RetailLibrary that flies and does not swim plays the first animation it has of a list (the 40 bytes at 0xAB5700, in the empty end of the read-only data): FlyStand (229) to hover; FlyRun (234), Fly (135), or FlyWalk (233) to fly ahead and back; FlyRunLeft (322) and FlyRunRight (321), or FlyRun, to strafe. Every other model, and swimming, stays as before. The version of 2026-12-27, which only had flying ahead, is brought up to date.
   $flyAt = @(0x6B3F00, 0x2B0396, 0x4C45C5, 0x337EF9)
