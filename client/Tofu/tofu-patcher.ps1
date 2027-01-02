@@ -629,7 +629,7 @@ try {
   }
 
   # ---- Wow.exe guild vault from a menu ----
-  # The game opens the guild bank only for a guild vault that the player right-clicks; no server message does it. The handler of SMSG_GAMEOBJECT_CUSTOM_ANIM (0x70BECC to 0x70BEEF, with its padding) ignores animations above 3. Now animation 4 runs what a right-click on that object's guild vault runs (0x6D23C0), so mod-tofu-exchange can open the window from Tilly Vaultwick's menu. Every other animation is handled as before.
+  # The game opens the guild bank only for a guild vault that the player right-clicks; no server message does it. The handler of SMSG_GAMEOBJECT_CUSTOM_ANIM (0x70BECC to 0x70BEEF, with its padding) ignores animations above 3. Now animation 4 runs what a right-click on that object's guild vault runs (0x6D23C0); the next step lets the object be a creature, so mod-tofu-exchange can open the window from Tilly Coinwhistle's menu. Every other animation is handled as before.
   $vaultAt = 0x30B2CC
   $vaultStock = '74108B4DFC83F9047308518BC8E802FFFFFFB8010000008BE55DC3CCCCCCCCCCCCCCCCCC'
   $vaultPatched = '74128B4DFC83F904770A740D518BC8E800FFFFFF33C040C9C38D45F450E8D264FCFFEBF0'
@@ -655,6 +655,25 @@ try {
     }
   } catch {
     Warn "Could not update Wow.exe to open the guild bank from a menu ($($_.Exception.Message)). Everything else works."
+  }
+
+  # ---- Wow.exe guild bank from an NPC ----
+  # The handler above looks up the animation's object with a type mask of gameobjects only (push 0x20 at 0x70BEBD). With 0x28 it finds units too, so animation 4 sent for a creature opens the guild bank with that creature as the banker. It is one byte, on top of the step above; the client already opens a guild bank from an NPC flagged as a guild banker.
+  $bankerAt = 0x30B2BD
+  try {
+    $bytes = [IO.File]::ReadAllBytes($exe)
+    $now = ''
+    if ($bytes.Length -ge $vaultAt + 36) { $now = [BitConverter]::ToString($bytes, $bankerAt, 2).Replace('-', '') }
+    if ($now -eq '6A20' -and [BitConverter]::ToString($bytes, $vaultAt, 36).Replace('-', '') -eq $vaultPatched) {
+      $fs = [IO.File]::Open($exe, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::None)
+      try { $fs.Position = $bankerAt + 1; $fs.WriteByte(0x28) } finally { $fs.Close() }
+      $check = [IO.File]::ReadAllBytes($exe)
+      if ([BitConverter]::ToString($check, $bankerAt, 2).Replace('-', '') -ne '6A28') { throw 'the new byte did not stick' }
+      Say '  let an NPC open the guild bank (Wow.exe updated; the original is in Tofu\Wow.exe.original)'
+      $script:Changed = $true
+    }
+  } catch {
+    Warn "Could not update Wow.exe to open the guild bank from an NPC ($($_.Exception.Message)). Everything else works."
   }
 
   # ---- Wow.exe flying mounts ----

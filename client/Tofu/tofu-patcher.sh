@@ -481,7 +481,7 @@ case "$(tilt_bytes)" in
 esac
 
 # ---- Wow.exe guild vault from a menu ----
-# The game opens the guild bank only for a guild vault that the player right-clicks; no server message does it. The handler of SMSG_GAMEOBJECT_CUSTOM_ANIM (0x70BECC to 0x70BEEF, with its padding) ignores animations above 3. Now animation 4 runs what a right-click on that object's guild vault runs (0x6D23C0), so mod-tofu-exchange can open the window from Tilly Vaultwick's menu. Every other animation is handled as before.
+# The game opens the guild bank only for a guild vault that the player right-clicks; no server message does it. The handler of SMSG_GAMEOBJECT_CUSTOM_ANIM (0x70BECC to 0x70BEEF, with its padding) ignores animations above 3. Now animation 4 runs what a right-click on that object's guild vault runs (0x6D23C0); the next step lets the object be a creature, so mod-tofu-exchange can open the window from Tilly Coinwhistle's menu. Every other animation is handled as before.
 VAULT_AT=3191500
 VAULT_NEW='74128b4dfc83f904770a740d518bc8e800ffffff33c040c9c38d45f450e8d264fcffebf0'
 vault_bytes() { od -An -v -tx1 -j "$VAULT_AT" -N 36 "$EXE" 2>/dev/null | tr -d ' \n'; }
@@ -497,6 +497,19 @@ case "$(vault_bytes)" in
     ;;
   *) say '  note: this Wow.exe is not the standard 3.3.5a build, so a guild vault called from a menu has to be clicked.' ;;
 esac
+
+# ---- Wow.exe guild bank from an NPC ----
+# The handler above looks up the animation's object with a type mask of gameobjects only (push 0x20 at 0x70BEBD). With 0x28 it finds units too, so animation 4 sent for a creature opens the guild bank with that creature as the banker. It is one byte, on top of the step above; the client already opens a guild bank from an NPC flagged as a guild banker.
+BANKER_AT=3191485
+banker_bytes() { od -An -v -tx1 -j "$BANKER_AT" -N 2 "$EXE" 2>/dev/null | tr -d ' \n'; }
+if [ "$(vault_bytes)" = "$VAULT_NEW" ] && [ "$(banker_bytes)" = '6a20' ]; then
+  if printf '\050' | dd of="$EXE" bs=1 seek="$((BANKER_AT + 1))" conv=notrunc 2>/dev/null && [ "$(banker_bytes)" = '6a28' ]; then
+    say '  let an NPC open the guild bank (Wow.exe updated; the original is in Tofu/Wow.exe.original)'
+    CHANGED=1
+  else
+    warn 'Could not update Wow.exe to open the guild bank from an NPC. Everything else works.'
+  fi
+fi
 
 # ---- Wow.exe flying mounts ----
 # A flying mount plays its swimming animations while it is in the air (hovering, flying ahead or back, and strafing), which stock mounts are made for and most retail mounts are not: they paddle. Where the client picks the mount's animation (0x738AF9), it now runs 67 bytes put over a function that nothing calls (0x8C51C5) and 42 over the rest of the name check turned off above (0x6B0F96). A model under Creature\RetailLibrary that flies and does not swim plays the first animation it has of a list (the 40 bytes at 0xAB5700, in the empty end of the read-only data): FlyStand (229) to hover; FlyRun (234), Fly (135), or FlyWalk (233) to fly ahead and back; FlyRunLeft (322) and FlyRunRight (321), or FlyRun, to strafe. Every other model, and swimming, stays as before. The version of 2026-12-27, which only had flying ahead, is brought up to date.
